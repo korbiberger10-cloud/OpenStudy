@@ -3,18 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f5f6fb" id="meta-theme-color">
-  <meta name="description" content="OpenStudy – dein kostenloser, lokaler Lernraum mit Zusammenfassungen, Spaced-Repetition-Karteikarten, Quiz, Schreibmodus, Zuordnen und Lernplan. 100 % offline, ohne Konto, ohne Tracking.">
-  <meta name="keywords" content="Lernapp, Karteikarten, Spaced Repetition, Vokabeln lernen, Prüfungsvorbereitung, offline, OpenStudy">
+  <meta name="theme-color" content="#f6f4ef" id="meta-theme-color">
+  <meta name="description" content="OpenStudy – lokaler Lernraum für Karteikarten mit SM-2 Spaced Repetition, Multiple-Choice-Quiz, Schreibtraining, Zuordnen und Lernplanung. 100 % offline, ohne Konto.">
+  <meta name="keywords" content="Karteikarten, Spaced Repetition, SM-2, Lernen, Prüfungsvorbereitung, Vokabeltrainer, offline, OpenStudy">
   <meta name="author" content="OpenStudy">
   <meta name="color-scheme" content="light dark">
-  <meta property="og:title" content="OpenStudy — Dein lokaler Lernraum">
-  <meta property="og:description" content="Notizen werden offline zu Karteikarten, Quizzen und Lernplänen – mit echtem SM-2-Spaced-Repetition. Keine Anmeldung, kein Tracking.">
+  <meta property="og:title" content="OpenStudy — Lokaler Lernraum">
+  <meta property="og:description" content="Notizen, Markdown und CSV lokal in Karteikarten, Quizze und Lernpläne verwandeln – mit echtem SM-2-Algorithmus.">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="de_DE">
   <meta name="twitter:card" content="summary">
-  <title>OpenStudy — Dein Lernraum</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%235546d6'/%3E%3Cpath d='M6.5 9.2c3.8-1.5 7.2-.8 9.5 1 2.3-1.8 5.7-2.5 9.5-1v13.6c-3.8-1.5-7.2-.8-9.5 1-2.3-1.8-5.7-2.5-9.5-1V9.2Z' fill='none' stroke='%23fff' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='M16 10.2v13.6' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E">
+  <title>OpenStudy</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231e4d3b'/%3E%3Cpath d='M6.5 9.2c3.8-1.4 7.2-.7 9.5 1.1 2.3-1.8 5.7-2.5 9.5-1.1v13.8c-3.8-1.4-7.2-.7-9.5 1.1-2.3-1.8-5.7-2.5-9.5-1.1V9.2Z' fill='none' stroke='%23f6f4ef' stroke-width='1.9' stroke-linejoin='round'/%3E%3Cpath d='M16 10.3v13.8' stroke='%23f6f4ef' stroke-width='1.9'/%3E%3C/svg%3E">
   <script>
     (function () {
       try {
@@ -23,6 +23,8 @@
         var pref = parsed && parsed.profile ? parsed.profile.theme : 'light';
         var dark = pref === 'dark' || (pref === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+        var meta = document.getElementById('meta-theme-color');
+        if (meta) meta.setAttribute('content', dark ? '#131413' : '#f6f4ef');
       } catch (e) {}
     })();
   </script>
@@ -33,8 +35,8 @@
 
   <noscript>
     <div class="noscript-banner">
-      <strong>JavaScript ist deaktiviert.</strong>
-      OpenStudy verarbeitet alle Inhalte ausschließlich lokal im Browser – bitte aktiviere JavaScript, um zu lernen.
+      <strong>JavaScript ist erforderlich.</strong>
+      OpenStudy verarbeitet alle Daten lokal im Browser – bitte aktiviere JavaScript.
     </div>
   </noscript>
 
@@ -43,198 +45,178 @@
 
     <aside class="sidebar" id="sidebar" aria-label="Seitenleiste">
       <div class="sidebar-top-row">
-        <a class="brand" href="#home" data-page="home" aria-label="OpenStudy Übersicht">
-          <span class="brand-mark">
-            <svg viewBox="0 0 32 32" aria-hidden="true">
-              <path d="M5.5 8.5c4.2-1.7 8-.9 10.5 1.1 2.5-2 6.3-2.8 10.5-1.1v15c-4.2-1.7-8-.9-10.5 1.1-2.5-2-6.3-2.8-10.5-1.1v-15Z"/>
-              <path d="M16 9.6v15"/>
+        <a class="brand" href="#home" data-page="home" aria-label="OpenStudy Startansicht">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32">
+              <path d="M5.8 8.8c4-1.5 7.7-.8 10.2 1.1 2.5-1.9 6.2-2.6 10.2-1.1v14.6c-4-1.5-7.7-.8-10.2 1.1-2.5-1.9-6.2-2.6-10.2-1.1V8.8Z"/>
+              <path d="M16 9.9v14.6"/>
             </svg>
           </span>
-          <span class="brand-text">open<span class="brand-light">study</span></span>
+          <span class="brand-copy">
+            <span class="brand-name">OpenStudy</span>
+            <span class="brand-tag">Lokal · SM-2</span>
+          </span>
         </a>
-        <button class="icon-button mobile-close-sidebar" id="mobile-close-sidebar" aria-label="Menü schließen">
-          <svg class="os-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        <button type="button" class="icon-button mobile-close-sidebar" id="mobile-close-sidebar" aria-label="Seitenleiste schließen">
+          <svg class="os-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
         </button>
       </div>
 
-      <div class="workspace-label">DEIN LERNRAUM</div>
       <nav class="primary-nav" aria-label="Hauptnavigation">
-        <button class="nav-item active" data-page="home" title="Übersicht">
-          <span class="nav-icon" data-icon="home"></span>
-          <span class="nav-label">Übersicht</span>
+        <button type="button" class="nav-item active" data-page="home" title="Heute">
+          <span class="nav-icon" data-icon="today"></span>
+          <span class="nav-label">Heute</span>
+          <span class="nav-count nav-count-due hidden" id="home-due-badge">0</span>
         </button>
-        <button class="nav-item" data-page="library" title="Meine Lernsets">
+        <button type="button" class="nav-item" data-page="library" title="Bibliothek">
           <span class="nav-icon" data-icon="layers"></span>
-          <span class="nav-label">Meine Lernsets</span>
+          <span class="nav-label">Bibliothek</span>
           <span class="nav-count" id="set-count">0</span>
         </button>
-        <button class="nav-item" data-page="plan" title="Lernplan">
+        <button type="button" class="nav-item" data-page="plan" title="Planer">
           <span class="nav-icon" data-icon="calendar"></span>
-          <span class="nav-label">Lernplan</span>
+          <span class="nav-label">Planer</span>
           <span class="nav-count nav-count-soft hidden" id="plan-badge">0</span>
         </button>
-        <button class="nav-item" data-page="progress" title="Lernfortschritt">
+        <button type="button" class="nav-item" data-page="progress" title="Statistik">
           <span class="nav-icon" data-icon="chart"></span>
-          <span class="nav-label">Lernfortschritt</span>
+          <span class="nav-label">Statistik</span>
         </button>
       </nav>
 
       <div class="sidebar-section-head">
-        <span>DEINE FÄCHER</span>
+        <span>Fächer</span>
         <div class="sidebar-head-actions">
-          <button class="tiny-action" id="manage-subjects" title="Fächer verwalten" aria-label="Fächer verwalten" data-icon="settings"></button>
-          <button class="tiny-action" id="add-subject" title="Fach hinzufügen" aria-label="Fach hinzufügen" data-icon="plus"></button>
+          <button type="button" class="tiny-action" id="manage-subjects" title="Fächer verwalten" aria-label="Fächer verwalten" data-icon="sliders"></button>
+          <button type="button" class="tiny-action" id="add-subject" title="Fach anlegen" aria-label="Fach anlegen" data-icon="plus"></button>
         </div>
       </div>
       <div class="subject-list" id="subject-list" role="list"></div>
 
       <div class="sidebar-spacer"></div>
 
-      <div class="sidebar-tip">
-        <div class="tip-icon" data-icon="shield"></div>
-        <strong>100 % lokal &amp; privat</strong>
-        <p>Deine Notizen und Lernstände bleiben ausschließlich in diesem Browser.</p>
-        <button type="button" id="privacy-info">Speicher &amp; Privatsphäre <span aria-hidden="true">→</span></button>
+      <div class="sidebar-utility-row">
+        <button type="button" class="sidebar-util-btn" id="privacy-info" title="Lokaler Speicher &amp; Backup">
+          <span data-icon="database" data-size="14"></span>
+          <span>Lokal gespeichert</span>
+        </button>
+        <button type="button" class="sidebar-util-btn sidebar-kbd-btn" id="quick-help" title="Tastenkürzel &amp; Befehle" aria-label="Tastenkürzel öffnen">
+          <kbd>?</kbd>
+        </button>
       </div>
 
-      <button class="profile-row" id="profile-button" aria-label="Profil und Einstellungen öffnen">
+      <button type="button" class="profile-row" id="profile-button" aria-label="Einstellungen und Backup öffnen">
         <span class="avatar" id="sidebar-avatar">L</span>
         <span class="profile-copy">
           <b id="sidebar-name">Lernender</b>
-          <small>Lokaler Lernraum</small>
+          <small id="sidebar-goal-meta">0 / 20 Min. heute</small>
         </span>
-        <span class="profile-more" data-icon="more"></span>
+        <span class="profile-more" data-icon="settings" data-size="16"></span>
       </button>
     </aside>
 
     <main class="main-area" id="main-content" tabindex="-1">
       <header class="topbar">
         <div class="topbar-left">
-          <button class="icon-button mobile-menu" id="mobile-menu" aria-label="Menü öffnen" aria-controls="sidebar" aria-expanded="false">
-            <svg class="os-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+          <button type="button" class="icon-button mobile-menu" id="mobile-menu" aria-label="Menü öffnen" aria-controls="sidebar" aria-expanded="false">
+            <svg class="os-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
           </button>
-          <nav class="breadcrumbs" id="breadcrumbs" aria-label="Pfad">
-            <button type="button" class="crumb-root" data-page="home">Mein Lernraum</button>
+          <nav class="breadcrumbs" id="breadcrumbs" aria-label="Navigationspfad">
+            <button type="button" class="crumb-root" data-page="home">OpenStudy</button>
             <span class="crumb-slash" aria-hidden="true">/</span>
-            <b id="breadcrumb-current">Übersicht</b>
+            <b id="breadcrumb-current">Heute</b>
           </nav>
         </div>
 
         <div class="top-actions">
-          <button type="button" class="timer-pill hidden" id="topbar-timer-pill" title="Fokus-Timer öffnen">
-            <span class="timer-pill-dot"></span>
-            <span id="topbar-timer-text">25:00</span>
-          </button>
-
-          <button type="button" class="search-trigger" id="command-trigger" aria-label="Schnellsuche öffnen (Strg+K)">
-            <span class="search-trigger-icon" data-icon="search"></span>
-            <span class="search-trigger-placeholder">Sets &amp; Karten suchen …</span>
+          <button type="button" class="search-trigger" id="command-trigger" aria-label="Schnellsuche und Befehle öffnen (Strg+K)">
+            <span class="search-trigger-icon" data-icon="search" data-size="15"></span>
+            <span class="search-trigger-placeholder">Suchen oder Befehl …</span>
             <kbd id="search-shortcut-kbd">⌘K</kbd>
           </button>
 
-          <button type="button" class="icon-button" id="theme-toggle" aria-label="Erscheinungsbild wechseln" title="Hell / Dunkel wechseln"></button>
-
           <div class="popover-anchor">
-            <button type="button" class="icon-button bell-button" id="notification-button" aria-label="Mitteilungen" aria-haspopup="true" aria-expanded="false">
-              <span data-icon="bell"></span>
-              <i class="bell-dot hidden" id="bell-dot"></i>
+            <button type="button" class="timer-pill" id="topbar-timer-pill" aria-haspopup="true" aria-expanded="false" title="Fokus-Timer steuern">
+              <span class="timer-pill-dot" id="topbar-timer-dot"></span>
+              <span id="topbar-timer-text">25:00</span>
             </button>
-            <div class="popover hidden" id="notifications-popover" role="region" aria-label="Mitteilungen"></div>
+            <div class="popover focus-popover hidden" id="focus-popover" role="region" aria-label="Fokus-Timer"></div>
           </div>
 
-          <button type="button" class="top-avatar" id="top-avatar-button" aria-label="Profil und Einstellungen">L</button>
+          <button type="button" class="icon-button" id="theme-toggle" aria-label="Erscheinungsbild wechseln" title="Design wechseln"></button>
+
+          <div class="popover-anchor">
+            <button type="button" class="icon-button bell-button" id="notification-button" aria-label="Hinweise" aria-haspopup="true" aria-expanded="false">
+              <span data-icon="bell" data-size="18"></span>
+              <i class="bell-dot hidden" id="bell-dot"></i>
+            </button>
+            <div class="popover hidden" id="notifications-popover" role="region" aria-label="Hinweise"></div>
+          </div>
+
+          <button type="button" class="button primary-button btn-sm topbar-new-btn" id="new-set">
+            <span data-icon="plus" data-size="15"></span>
+            <span class="btn-label">Neues Set</span>
+          </button>
         </div>
       </header>
 
-      <!-- PAGE: HOME -->
+      <!-- PAGE: HEUTE (HOME) -->
       <section class="page active-page" id="page-home" aria-labelledby="home-heading">
-        <div class="welcome-row">
-          <div>
-            <div class="eyebrow"><span class="live-dot"></span><span id="date-label">DEIN LERNRAUM</span></div>
-            <h1 id="home-heading">Hallo, schön dich zu sehen</h1>
-            <p class="page-subtitle" id="home-subtitle">Ein kleiner Schritt heute bringt dich deinem Ziel näher.</p>
+        <div class="page-header">
+          <div class="page-header-copy">
+            <div class="date-meta-row">
+              <time class="date-kicker" id="date-label">Sonntag, 6. Dezember</time>
+              <span class="streak-inline-pill hidden" id="home-streak-pill"></span>
+            </div>
+            <h1 class="editorial-title" id="home-heading">Guten Morgen</h1>
+            <p class="page-subtitle" id="home-subtitle">Überblick über deine fälligen Wiederholungen und heutigen Aufgaben.</p>
           </div>
           <div class="header-cta-group">
-            <button type="button" class="button secondary-button hide-xs" id="home-focus-btn">
-              <span data-icon="clock"></span><span>Fokus-Timer</span>
+            <button type="button" class="button secondary-button hide-xs" id="home-weak-btn">
+              <span data-icon="flag" data-size="15"></span>
+              <span>Schwierige üben</span>
             </button>
-            <button type="button" class="button primary-button" id="new-set">
-              <span data-icon="plus"></span><span class="btn-label">Lernset erstellen</span>
+            <button type="button" class="button primary-button" id="quick-review">
+              <span data-icon="play" data-size="14"></span>
+              <span id="home-primary-cta-label">Fällige wiederholen</span>
             </button>
           </div>
         </div>
 
         <div class="dashboard-grid">
           <div class="main-column">
-            <article class="hero-card">
-              <div class="hero-content">
-                <span class="hero-label"><span data-icon="sparkles"></span> DEIN LERNMOMENT</span>
-                <h2>Wissen wächst,<br>Schritt für Schritt.</h2>
-                <p>Verwandle Notizen, Markdown oder CSV-Listen lokal in Lernzettel, Karteikarten, Quizze und Schreibübungen.</p>
-                <div class="hero-actions">
-                  <button type="button" class="button hero-button" id="hero-upload">
-                    <span>Material hinzufügen</span>
-                    <span data-icon="arrowUpRight"></span>
-                  </button>
-                  <button type="button" class="button hero-ghost" id="hero-quick-start">
-                    <span id="hero-quick-label">Fällige starten</span>
-                  </button>
-                </div>
-                <div class="hero-meta">
-                  <span class="hero-chip" id="hero-chip-sets">3 Lernsets</span>
-                  <span class="hero-chip" id="hero-chip-due">0 fällig</span>
-                  <span class="hero-chip">Spaced Repetition</span>
-                </div>
-              </div>
-              <div class="hero-art" aria-hidden="true">
-                <div class="orbit orbit-one"></div>
-                <div class="orbit orbit-two"></div>
-                <div class="art-sun"></div>
-                <div class="art-book">
-                  <div class="book-page"></div>
-                  <div class="book-page second"></div>
-                  <div class="book-badge">
-                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>
-                  </div>
-                </div>
-                <div class="art-card-float">
-                  <span class="art-card-dot"></span>
-                  <span class="art-card-lines"></span>
-                </div>
-                <div class="art-caption">LERNEN MIT LEICHTIGKEIT</div>
-              </div>
-            </article>
+            <!-- Unified Daily Study Workbench -->
+            <div id="home-desk"></div>
 
-            <div class="section-heading">
-              <div>
-                <h2>Weiterlernen</h2>
-                <p>Genau dort weitermachen, wo du aufgehört hast.</p>
+            <!-- Today's Checklist + Inline Quick Add -->
+            <section class="home-section" aria-labelledby="home-tasks-heading">
+              <div class="section-heading">
+                <div class="section-heading-left">
+                  <h2 id="home-tasks-heading">Heutige Aufgaben</h2>
+                  <span class="section-count-inline" id="home-plan-subtitle"></span>
+                </div>
+                <button type="button" class="text-link" data-go="plan">Planer öffnen <span aria-hidden="true">→</span></button>
               </div>
-              <button type="button" class="text-link" data-go="library">Alle Lernsets <span aria-hidden="true">→</span></button>
-            </div>
-            <div class="set-grid" id="continue-sets"></div>
+              <div id="home-plan-container"></div>
+            </section>
 
-            <div class="section-heading today-heading">
-              <div>
-                <h2>Dein Lernplan für heute</h2>
-                <p id="home-plan-subtitle">Heute reichen schon 20 gute Minuten.</p>
+            <!-- Continue Learning Sets -->
+            <section class="home-section" aria-labelledby="home-sets-heading">
+              <div class="section-heading">
+                <div class="section-heading-left">
+                  <h2 id="home-sets-heading">Zuletzt bearbeitet</h2>
+                </div>
+                <button type="button" class="text-link" data-go="library">Alle Lernsets <span aria-hidden="true">→</span></button>
               </div>
-              <button type="button" class="text-link" data-go="plan">Plan öffnen <span aria-hidden="true">→</span></button>
-            </div>
-            <div id="home-plan-container"></div>
-
-            <aside class="next-step-card" id="home-next-step" aria-live="polite"></aside>
-            <div id="home-learning-plan"></div>
+              <div class="set-grid" id="continue-sets"></div>
+            </section>
           </div>
 
-          <aside class="right-column" aria-label="Tagesstatus und Werkzeuge">
+          <aside class="right-column" aria-label="Tagesziel, Timer und Vorschau">
             <article class="widget-card goal-card">
               <div class="card-heading">
-                <div>
-                  <span class="small-overline">DEIN TAGESZIEL</span>
-                  <h3>Täglich dranbleiben</h3>
-                </div>
-                <button type="button" class="icon-button subtle-icon-btn" id="edit-goal-btn" aria-label="Tagesziel anpassen" title="Tagesziel anpassen" data-icon="more"></button>
+                <h3>Tagesziel</h3>
+                <button type="button" class="ghost-inline-btn" id="edit-goal-btn" aria-label="Tagesziel anpassen">Anpassen</button>
               </div>
               <div class="goal-progress">
                 <div class="svg-ring" aria-hidden="true">
@@ -244,83 +226,61 @@
                   </svg>
                   <div class="ring-center">
                     <b id="goal-minutes">0</b>
-                    <small id="goal-target-label">/ 20 min</small>
+                    <small id="goal-target-label">/ 20 Min.</small>
                   </div>
                 </div>
                 <div class="goal-copy">
-                  <b id="goal-status">Du schaffst das!</b>
-                  <p id="goal-copy-text">Schon wenige Minuten festigen dein Wissen.</p>
+                  <b id="goal-status">Offen für heute</b>
+                  <p id="goal-copy-text">Kurze tägliche Wiederholungen halten Intervalle stabil.</p>
                 </div>
               </div>
               <div class="goal-divider"></div>
-              <div class="streak-row">
-                <span class="streak-icon" data-icon="flame"></span>
-                <div class="streak-copy">
-                  <b id="streak-count">0 Tage in Folge</b>
-                  <small id="streak-hint">Starte deine Serie</small>
+              <div class="habit-block">
+                <div class="habit-head">
+                  <span class="habit-streak-title">
+                    <span class="habit-flame" data-icon="flame" data-size="15"></span>
+                    <b id="streak-count">0 Tage Serie</b>
+                  </span>
+                  <small id="streak-hint">Noch keine Einheit heute</small>
                 </div>
-                <div class="streak-dots" id="streak-dots" aria-label="Aktivität der letzten 7 Tage"></div>
+                <div class="week-days-strip" id="streak-dots" aria-label="Aktivität der letzten 7 Tage"></div>
               </div>
-            </article>
-
-            <article class="widget-card quick-card">
-              <div class="quick-top">
-                <div>
-                  <span class="small-overline">KURZ &amp; KNACKIG</span>
-                  <h3>5 Minuten übrig?</h3>
-                </div>
-                <span class="quick-badge-icon" data-icon="zap"></span>
-              </div>
-              <p>Gemischte Schnellwiederholung der fälligsten Karten aus all deinen Lernsets.</p>
-              <div class="quick-actions-row">
-                <button type="button" class="button outline-button" id="quick-review">
-                  <span>Fällige wiederholen</span>
-                  <span data-icon="arrowRight"></span>
-                </button>
-              </div>
-              <div class="quick-footer">
-                <span class="dot-legend"><i></i> Bereit heute</span>
-                <b id="due-card-count">0 Karten fällig</b>
-              </div>
-              <button type="button" class="quick-tip-link" id="quick-help">
-                <span data-icon="keyboard"></span> Tastenkürzel &amp; Befehle (Strg+K)
-              </button>
             </article>
 
             <article class="widget-card focus-widget" id="focus-widget">
               <div class="card-heading">
                 <div>
-                  <span class="small-overline">FOKUS-TIMER</span>
-                  <h3 id="focus-phase-label">Lernblock</h3>
+                  <h3>Fokus-Timer</h3>
                 </div>
-                <div class="focus-preset-pills" role="group" aria-label="Timer-Dauer wählen">
-                  <button type="button" class="preset-pill" data-focus-preset="15">15m</button>
-                  <button type="button" class="preset-pill active" data-focus-preset="25">25m</button>
-                  <button type="button" class="preset-pill" data-focus-preset="45">45m</button>
-                </div>
+                <span class="phase-tag" id="focus-phase-label">Arbeitsphase</span>
               </div>
-              <div class="focus-progress-track" aria-hidden="true">
-                <div class="focus-progress-fill" id="focus-progress-fill"></div>
+              <div class="focus-preset-pills" role="group" aria-label="Dauer wählen">
+                <button type="button" class="preset-pill" data-focus-preset="15">15 Min.</button>
+                <button type="button" class="preset-pill active" data-focus-preset="25">25 Min.</button>
+                <button type="button" class="preset-pill" data-focus-preset="45">45 Min.</button>
+                <button type="button" class="preset-pill preset-pill-break" data-focus-break="5" title="5 Minuten Kurze Pause">Pause</button>
               </div>
               <div class="focus-display">
                 <b class="focus-clock" id="focus-clock" role="timer" aria-live="off">25:00</b>
                 <div class="focus-controls">
                   <button type="button" class="button primary-button btn-sm" id="focus-toggle">
-                    <span data-icon="play"></span><span>Start</span>
+                    <span data-icon="play" data-size="13"></span><span>Start</span>
                   </button>
-                  <button type="button" class="icon-button subtle-icon-btn" id="focus-reset" aria-label="Timer zurücksetzen" title="Zurücksetzen" data-icon="refresh"></button>
+                  <button type="button" class="icon-button subtle-icon-btn" id="focus-reset" aria-label="Timer zurücksetzen" title="Zurücksetzen" data-icon="refresh" data-size="15"></button>
                 </div>
               </div>
-              <small class="focus-note">Abgeschlossene Minuten zählen automatisch zu deinem Tagesziel.</small>
+              <div class="focus-progress-track" aria-hidden="true">
+                <div class="focus-progress-fill" id="focus-progress-fill"></div>
+              </div>
+              <small class="focus-note" id="focus-note-text">Arbeitsminuten fließen automatisch in dein Tagesziel ein.</small>
             </article>
 
-            <article class="quote-card">
-              <div class="quote-top-row">
-                <span class="quote-mark" aria-hidden="true">“</span>
-                <button type="button" class="quote-next-btn" id="next-quote-btn" aria-label="Nächster Lernimpuls" title="Neuer Impuls" data-icon="refresh"></button>
+            <article class="widget-card forecast-widget">
+              <div class="card-heading">
+                <h3>7-Tage-Vorschau</h3>
+                <button type="button" class="ghost-inline-btn" data-go="plan">Details</button>
               </div>
-              <p id="quote-text">Der beste Zeitpunkt, anzufangen, ist genau jetzt.</p>
-              <small id="quote-author">DEIN LERNRAUM · DEIN TEMPO</small>
+              <div id="home-forecast-mini"></div>
             </article>
           </aside>
         </div>
@@ -328,88 +288,89 @@
 
       <!-- PAGE: LIBRARY -->
       <section class="page" id="page-library" aria-labelledby="library-heading">
-        <div class="page-title-row">
-          <div>
-            <div class="eyebrow">DEINE MATERIALIEN</div>
-            <h1 id="library-heading">Meine Lernsets</h1>
-            <p class="page-subtitle">Alle Lernsets, Karten und Zusammenfassungen an einem Ort.</p>
+        <div class="page-header">
+          <div class="page-header-copy">
+            <h1 class="editorial-title" id="library-heading">Bibliothek</h1>
+            <p class="page-subtitle" id="library-subtitle">Alle Lernsets, Karteikarten und Zusammenfassungen.</p>
           </div>
           <div class="header-cta-group">
             <button type="button" class="button secondary-button hide-xs" id="import-backup-quick">
-              <span data-icon="upload"></span><span>Import</span>
+              <span data-icon="upload" data-size="15"></span><span>JSON importieren</span>
             </button>
             <button type="button" class="button primary-button" id="library-new">
-              <span data-icon="plus"></span><span class="btn-label">Neues Lernset</span>
+              <span data-icon="plus" data-size="15"></span><span class="btn-label">Lernset anlegen</span>
             </button>
           </div>
         </div>
 
-        <div class="library-search-row">
+        <div class="library-controls-bar">
           <label class="inline-search-box">
-            <span data-icon="search"></span>
-            <input id="library-search" type="search" placeholder="Nach Titel, Fach, Begriff oder Karteninhalt filtern …" aria-label="Lernsets filtern">
+            <span data-icon="search" data-size="16"></span>
+            <input id="library-search" type="search" placeholder="Titel, Fach, Begriff oder Karteninhalt filtern …" aria-label="Lernsets filtern">
+            <kbd class="search-slash-hint" id="library-slash-hint">/</kbd>
             <button type="button" class="clear-search-btn hidden" id="clear-library-search" aria-label="Suche leeren">×</button>
           </label>
-          <div class="active-chips" id="active-filter-chips"></div>
-        </div>
-
-        <div class="library-toolbar">
-          <div class="filter-tabs" role="tablist" aria-label="Filter">
-            <button type="button" class="filter-tab selected" role="tab" aria-selected="true" data-filter="Alle">Alle <span id="all-count">0</span></button>
-            <button type="button" class="filter-tab" role="tab" aria-selected="false" data-filter="Fällig">Fällig <span id="due-sets-count">0</span></button>
-            <button type="button" class="filter-tab" role="tab" aria-selected="false" data-filter="Zuletzt gelernt">Zuletzt gelernt</button>
-            <button type="button" class="filter-tab" role="tab" aria-selected="false" data-filter="Favoriten">Favoriten <span id="fav-count">0</span></button>
-          </div>
           <div class="toolbar-right">
             <label class="sort-select">
               <select id="sort-select" aria-label="Sortieren nach">
                 <option value="recent">Zuletzt verwendet</option>
                 <option value="due">Meiste fällige Karten</option>
-                <option value="name">Name A–Z</option>
-                <option value="progress-desc">Fortschritt absteigend</option>
-                <option value="progress-asc">Fortschritt aufsteigend</option>
+                <option value="name">Alphabetisch (A–Z)</option>
+                <option value="progress-desc">Beherrschung ↓</option>
+                <option value="progress-asc">Beherrschung ↑</option>
                 <option value="cards">Kartenanzahl</option>
               </select>
             </label>
-            <div class="view-toggle" role="group" aria-label="Ansicht wechseln">
-              <button type="button" class="view-toggle-btn active" id="view-grid-btn" data-view="grid" aria-label="Kachelansicht" title="Kachelansicht" data-icon="grid"></button>
-              <button type="button" class="view-toggle-btn" id="view-list-btn" data-view="list" aria-label="Listenansicht" title="Listenansicht" data-icon="list"></button>
+            <div class="view-toggle" role="group" aria-label="Darstellung wechseln">
+              <button type="button" class="view-toggle-btn active" id="view-grid-btn" data-view="grid" aria-label="Kachelansicht" title="Kachelansicht" data-icon="grid" data-size="15"></button>
+              <button type="button" class="view-toggle-btn" id="view-list-btn" data-view="list" aria-label="Tabellenansicht" title="Tabellenansicht" data-icon="list" data-size="15"></button>
             </div>
           </div>
         </div>
 
+        <div class="library-toolbar">
+          <div class="filter-tabs" role="tablist" aria-label="Statusfilter">
+            <button type="button" class="filter-tab selected" role="tab" aria-selected="true" data-filter="Alle">Alle <span id="all-count">0</span></button>
+            <button type="button" class="filter-tab" role="tab" aria-selected="false" data-filter="Fällig">Fällig <span id="due-sets-count">0</span></button>
+            <button type="button" class="filter-tab" role="tab" aria-selected="false" data-filter="Zuletzt gelernt">Zuletzt gelernt</button>
+            <button type="button" class="filter-tab" role="tab" aria-selected="false" data-filter="Favoriten">Merkliste <span id="fav-count">0</span></button>
+          </div>
+          <div class="subject-pills-bar" id="library-subject-pills" aria-label="Nach Fach filtern"></div>
+        </div>
+
+        <div class="active-chips" id="active-filter-chips"></div>
+
         <div class="library-grid" id="library-grid"></div>
 
         <div class="empty-state hidden" id="empty-library">
-          <div class="empty-icon" data-icon="layers"></div>
-          <h3>Keine passenden Lernsets gefunden</h3>
-          <p id="empty-library-text">Erstelle dein erstes Set oder passe Filter und Suchbegriff an.</p>
+          <div class="empty-icon" data-icon="layers" data-size="22"></div>
+          <h3>Keine passenden Lernsets</h3>
+          <p id="empty-library-text">Lege ein neues Lernset an oder setze aktive Such- und Fachfilter zurück.</p>
           <div class="empty-actions">
             <button type="button" class="button secondary-button hidden" id="reset-filters-btn">Filter zurücksetzen</button>
-            <button type="button" class="button primary-button" id="empty-create">Lernset erstellen</button>
+            <button type="button" class="button primary-button" id="empty-create">Lernset anlegen</button>
           </div>
         </div>
       </section>
 
       <!-- PAGE: SET DETAIL -->
-      <section class="page" id="page-detail" aria-label="Lernset-Details">
+      <section class="page" id="page-detail" aria-label="Lernset-Ansicht">
         <div id="detail-root"></div>
       </section>
 
       <!-- PAGE: PLAN -->
       <section class="page" id="page-plan" aria-labelledby="plan-heading">
-        <div class="page-title-row">
-          <div>
-            <div class="eyebrow">STRUKTUR &amp; RHYTHMUS</div>
-            <h1 id="plan-heading">Dein Lernplan</h1>
-            <p class="page-subtitle">Tagesaufgaben, Wiederholungsvorschau und anstehende Prüfungen im Blick.</p>
+        <div class="page-header">
+          <div class="page-header-copy">
+            <h1 class="editorial-title" id="plan-heading">Planer</h1>
+            <p class="page-subtitle">Tagesaufgaben, Wiederholungslast nach SM-2 und anstehende Prüfungen.</p>
           </div>
           <div class="header-cta-group">
             <button type="button" class="button secondary-button" id="add-exam-btn">
-              <span data-icon="award"></span><span class="btn-label">Prüfung eintragen</span>
+              <span data-icon="award" data-size="15"></span><span class="btn-label">Prüfung eintragen</span>
             </button>
             <button type="button" class="button primary-button" id="add-task-btn">
-              <span data-icon="plus"></span><span class="btn-label">Aufgabe hinzufügen</span>
+              <span data-icon="plus" data-size="15"></span><span class="btn-label">Aufgabe anlegen</span>
             </button>
           </div>
         </div>
@@ -418,19 +379,16 @@
 
       <!-- PAGE: PROGRESS -->
       <section class="page" id="page-progress" aria-labelledby="progress-heading">
-        <div class="page-title-row">
-          <div>
-            <div class="eyebrow">DEINE ENTWICKLUNG</div>
-            <h1 id="progress-heading">Du machst Fortschritte.</h1>
-            <p class="page-subtitle">Echte Wiederholungsdaten aus deinen bisherigen Lerneinheiten.</p>
+        <div class="page-header">
+          <div class="page-header-copy">
+            <h1 class="editorial-title" id="progress-heading">Statistik</h1>
+            <p class="page-subtitle">Verlauf aus deinen abgeschlossenen Wiederholungen, Prüfungen und Fokusblöcken.</p>
           </div>
-          <div class="period-switch" role="group" aria-label="Zeitraum wählen">
-            <select id="progress-period" class="period-select-input" aria-label="Zeitraum">
-              <option value="7">Letzte 7 Tage</option>
-              <option value="14">Letzte 14 Tage</option>
-              <option value="30">Letzte 30 Tage</option>
-              <option value="all">Gesamt</option>
-            </select>
+          <div class="segmented-control" id="progress-period-group" role="group" aria-label="Zeitraum wählen">
+            <button type="button" class="seg-btn active" data-period="7">7 Tage</button>
+            <button type="button" class="seg-btn" data-period="14">14 Tage</button>
+            <button type="button" class="seg-btn" data-period="30">30 Tage</button>
+            <button type="button" class="seg-btn" data-period="all">Gesamt</button>
           </div>
         </div>
 
@@ -440,10 +398,10 @@
           <article class="chart-card">
             <div class="chart-heading">
               <div>
-                <h2>Deine Lernzeit</h2>
+                <h2>Lernzeit im Verlauf</h2>
                 <p id="chart-subtitle">Aktivität der letzten 7 Tage</p>
               </div>
-              <span class="chart-total" id="chart-total">0 min gesamt</span>
+              <span class="chart-total" id="chart-total">0 Min. gesamt</span>
             </div>
             <div class="chart-shell" id="weekly-chart"></div>
           </article>
@@ -451,10 +409,10 @@
           <article class="mastery-card">
             <div class="chart-heading">
               <div>
-                <h2>Dein Wissen</h2>
-                <p>Eindeutige Karten nach SRS-Stufe</p>
+                <h2>Wissensstand nach Stufe</h2>
+                <p>Verteilung aller Karten im SM-2-System</p>
               </div>
-              <select id="mastery-subject-filter" class="mini-select" aria-label="Fach für Wissensstand filtern"></select>
+              <select id="mastery-subject-filter" class="mini-select" aria-label="Fach filtern"></select>
             </div>
             <div class="mastery-body" id="mastery-body"></div>
           </article>
@@ -464,8 +422,8 @@
           <article class="chart-card">
             <div class="chart-heading">
               <div>
-                <h2>Fortschritt nach Fach</h2>
-                <p>Durchschnittlicher Beherrschungsgrad &amp; fällige Karten</p>
+                <h2>Beherrschung nach Fach</h2>
+                <p>Reifegrad und aktuell fällige Karten je Fachgebiet</p>
               </div>
             </div>
             <div class="subject-breakdown" id="subject-breakdown"></div>
@@ -474,13 +432,13 @@
           <article class="chart-card">
             <div class="chart-heading">
               <div>
-                <h2>Konsistenz · 8 Wochen</h2>
-                <p>Jedes Kästchen zeigt einen Tag deiner Lernaktivität</p>
+                <h2>Regelmäßigkeit · 8 Wochen</h2>
+                <p>Tägliche Lernintensität im Verhältnis zum Tagesziel</p>
               </div>
               <div class="heatmap-legend" aria-hidden="true">
-                <span>Wenig</span>
+                <span>0</span>
                 <i class="hm-0"></i><i class="hm-1"></i><i class="hm-2"></i><i class="hm-3"></i>
-                <span>Viel</span>
+                <span>Ziel+</span>
               </div>
             </div>
             <div class="heatmap-wrap" id="activity-heatmap"></div>
@@ -490,20 +448,11 @@
         <article class="chart-card sessions-card">
           <div class="chart-heading">
             <div>
-              <h2>Letzte Lerneinheiten</h2>
-              <p>Dein Verlauf nach Modus, Ergebnis und Dauer</p>
+              <h2>Sitzungsprotokoll</h2>
+              <p>Zuletzt abgeschlossene Lerneinheiten und Fokusblöcke</p>
             </div>
           </div>
           <div class="session-history" id="session-history"></div>
-        </article>
-
-        <article class="encouragement">
-          <span class="encouragement-icon" data-icon="sparkles"></span>
-          <div>
-            <b>Es geht nicht darum, perfekt zu sein.</b>
-            <p>Es geht darum, immer wiederzukommen. Dein nächster Lernmoment wartet schon auf dich.</p>
-          </div>
-          <button type="button" class="button primary-button" id="progress-quick-study">Jetzt weiterlernen →</button>
         </article>
       </section>
     </main>
@@ -511,16 +460,16 @@
     <!-- Mobile Bottom Navigation -->
     <nav class="mobile-bottom-nav" aria-label="Schnellnavigation">
       <button type="button" class="mbn-item active" data-page="home">
-        <span data-icon="home"></span><small>Übersicht</small>
+        <span data-icon="today" data-size="19"></span><small>Heute</small>
       </button>
       <button type="button" class="mbn-item" data-page="library">
-        <span data-icon="layers"></span><small>Lernsets</small>
+        <span data-icon="layers" data-size="19"></span><small>Bibliothek</small>
       </button>
       <button type="button" class="mbn-item" data-page="plan">
-        <span data-icon="calendar"></span><small>Plan</small>
+        <span data-icon="calendar" data-size="19"></span><small>Planer</small>
       </button>
       <button type="button" class="mbn-item" data-page="progress">
-        <span data-icon="chart"></span><small>Fortschritt</small>
+        <span data-icon="chart" data-size="19"></span><small>Statistik</small>
       </button>
     </nav>
   </div>
@@ -529,13 +478,13 @@
   <div class="modal-backdrop hidden" id="modal-backdrop" role="presentation">
     <section class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
       <button type="button" class="modal-close" id="modal-close" aria-label="Dialog schließen">
-        <svg class="os-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        <svg class="os-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
       </button>
       <div id="modal-content"></div>
     </section>
   </div>
 
-  <!-- Dedicated Fullscreen-feel Study Stage Overlay -->
+  <!-- Dedicated Fullscreen Study Stage Overlay -->
   <div class="study-overlay hidden" id="study-overlay" role="dialog" aria-modal="true" aria-label="Lernmodus">
     <div class="study-stage" id="study-stage"></div>
   </div>
@@ -544,16 +493,16 @@
   <div class="palette-backdrop hidden" id="palette-backdrop" role="presentation">
     <section class="palette" id="palette" role="dialog" aria-modal="true" aria-label="Schnellsuche und Befehle">
       <div class="palette-input-row">
-        <span data-icon="search"></span>
-        <input id="palette-input" type="search" placeholder="Suche nach Lernsets, Karten oder Aktionen …" autocomplete="off" aria-label="Schnellsuche">
+        <span data-icon="search" data-size="17"></span>
+        <input id="palette-input" type="search" placeholder="Lernset, Karte oder Befehl suchen …" autocomplete="off" aria-label="Schnellsuche">
         <kbd>ESC</kbd>
       </div>
       <div class="palette-results" id="palette-results" role="listbox"></div>
       <div class="palette-footer">
-        <span><kbd>↑</kbd><kbd>↓</kbd> navigieren</span>
-        <span><kbd>↵</kbd> öffnen</span>
-        <span><kbd>ESC</kbd> schließen</span>
-        <span class="palette-footer-extra"><kbd>Strg</kbd>+<kbd>S</kbd> Backup · <kbd>?</kbd> Hilfe</span>
+        <span><kbd>↑</kbd><kbd>↓</kbd> Auswahl</span>
+        <span><kbd>↵</kbd> Öffnen</span>
+        <span><kbd>ESC</kbd> Schließen</span>
+        <span class="palette-footer-extra"><kbd>Strg+S</kbd> Backup</span>
       </div>
     </section>
   </div>

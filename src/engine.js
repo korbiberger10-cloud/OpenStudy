@@ -327,6 +327,129 @@
     return { total, mastered, learning, fresh, due, starred, masteredPct, progressPct };
   }
 
+  /**
+   * Computes a 4-tier SRS breakdown across one or more sets:
+   * - mastered: box >= 4
+   * - consolidated: box 2..3
+   * - learning: box === 1
+   * - fresh: box === 0
+   */
+  function computeSrsTiers(sets = []) {
+    const list = Array.isArray(sets) ? sets : [sets];
+    let total = 0;
+    let mastered = 0;
+    let consolidated = 0;
+    let learning = 0;
+    let fresh = 0;
+    for (const set of list) {
+      for (const card of set?.cards || []) {
+        total += 1;
+        const box = clampInt(card?.box, 0, 4, 0);
+        if (box >= 4) mastered += 1;
+        else if (box >= 2) consolidated += 1;
+        else if (box === 1) learning += 1;
+        else fresh += 1;
+      }
+    }
+    const pct = (n) => (total ? Number(((n / total) * 100).toFixed(1)) : 0);
+    return {
+      total,
+      mastered,
+      consolidated,
+      learning,
+      fresh,
+      masteredPct: pct(mastered),
+      consolidatedPct: pct(consolidated),
+      learningPct: pct(learning),
+      freshPct: pct(fresh)
+    };
+  }
+
+  // ---- Rich Card Formatting & Cloze Helpers ----
+
+  const CLOZE_RE = /\{\{(?:c\d+::)?([^{}:]+?)(?:::([^{}]+?))?\}\}/g;
+
+  function hasClozeSyntax(text) {
+    CLOZE_RE.lastIndex = 0;
+    return CLOZE_RE.test(String(text || ''));
+  }
+
+  function stripClozeSyntax(text) {
+    return String(text || '').replace(CLOZE_RE, (_, answer) => String(answer || '').trim());
+  }
+
+  function extractClozeAnswers(text) {
+    const out = [];
+    const src = String(text || '');
+    let m;
+    CLOZE_RE.lastIndex = 0;
+    while ((m = CLOZE_RE.exec(src)) !== null) {
+      const term = String(m[1] || '').trim();
+      if (term) out.push(term);
+    }
+    return out;
+  }
+
+  /**
+   * Safely formats card text into HTML (escaping all raw HTML first):
+   * - `code` -> <code class="os-code">
+   * - **bold** -> <strong>
+   * - *italic* -> <em>
+   * - {{term}} or {{c1::term::hint}} -> masked blank, revealed mark, or subtle term
+   * - newlines -> <br>
+   */
+  function formatCardHtml(text, { clozeMode = 'none' } = {}) {
+    const raw = String(text ?? '');
+    if (!raw) return '';
+
+    // Tokenize code spans & cloze tokens before escaping/markdown so they never collide
+    const tokens = [];
+    const stash = (html) => {
+      const key = `\u0000TOK${tokens.length}\u0000`;
+      tokens.push(html);
+      return key;
+    };
+
+    let working = raw.replace(/`([^`\n]+)`/g, (_, code) =>
+      stash(`<code class="os-code">${esc(code)}</code>`)
+    );
+
+    working = working.replace(CLOZE_RE, (_, answer, hint) => {
+      const cleanAns = esc(String(answer || '').trim());
+      const cleanHint = esc(String(hint || '').trim());
+      if (clozeMode === 'mask') {
+        const label = cleanHint || '…';
+        return stash(`<span class="os-cloze-blank" aria-label="Lücke">[${label}]</span>`);
+      }
+      if (clozeMode === 'reveal') {
+        return stash(`<mark class="os-cloze-reveal">${cleanAns}</mark>`);
+      }
+      return stash(`<span class="os-cloze-term">${cleanAns}</span>`);
+    });
+
+    let safe = esc(working);
+    safe = safe.replace(/\*\*([^*\n]+?)\*\*/g, '<strong>$1</strong>');
+    safe = safe.replace(/(^|[\s(„"'])\*([^*\n]+?)\*(?=$|[\s.,;:!?)“"'])/g, '$1<em>$2</em>');
+    safe = safe.replace(/\r?\n/g, '<br>');
+    safe = safe.replace(/\u0000TOK(\d+)\u0000/g, (_, idx) => tokens[Number(idx)] || '');
+    return safe;
+  }
+
+  /**
+   * Builds a partial-letter scaffold for active recall in Schreibmodus:
+   * Reveals the first letter of words and masks remaining letters with middle dots.
+   */
+  function buildAnswerScaffold(answer) {
+    const clean = stripClozeSyntax(String(answer || '')).replace(/\s+/g, ' ').trim();
+    if (!clean) return '';
+    // Keep only the core first sentence if it's a multi-sentence explanation
+    const sentence = clean.split(/(?<=[.!?])\s+/)[0] || clean;
+    return sentence.replace(/[\p{L}\p{N}]+/gu, (word) => {
+      if (word.length <= 1) return word;
+      return word[0] + '·'.repeat(Math.min(word.length - 1, 10));
+    });
+  }
+
   function computeStreak(activityLog = {}, todayKey = localDateKey()) {
     const activeDay = (k) => (Number(activityLog[k]?.minutes) || 0) > 0 || (Number(activityLog[k]?.cards) || 0) > 0;
     let current = 0;
@@ -636,7 +759,10 @@
   // ---- Quiz Question Builder ----
 
   function shortenForOption(text, maxLen = 135) {
-    const clean = String(text || '').replace(/\s+/g, ' ').trim();
+    const clean = stripClozeSyntax(String(text || ''))
+      .replace(/\*\*([^*]+)\*\*/g, '$1')
+      .replace(/\s+/g, ' ')
+      .trim();
     if (clean.length <= maxLen) return clean;
     const cut = clean.slice(0, maxLen);
     const lastSpace = cut.lastIndexOf(' ');
@@ -729,7 +855,7 @@
   // ---- Fuzzy Typed Answer Grading (Schreibmodus) ----
 
   function normalizeText(str) {
-    return String(str || '')
+    return stripClozeSyntax(String(str || ''))
       .toLocaleLowerCase('de')
       .replace(/[„“”"‚‘’'`´]/g, '')
       .replace(/[^\p{L}\p{N}\s]/gu, ' ')
@@ -1510,7 +1636,14 @@
     parseBackupPayload,
     lastNDays,
     formatMinutes,
-    safeStorage
+    safeStorage,
+    computeSrsTiers,
+    hasClozeSyntax,
+    stripClozeSyntax,
+    extractClozeAnswers,
+    formatCardHtml,
+    buildAnswerScaffold,
+    shortenForOption
   };
 
   OpenStudy.engine = exported;
