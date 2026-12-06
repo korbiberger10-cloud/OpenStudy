@@ -4,7 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f6fb" id="meta-theme-color">
-  <meta name="description" content="OpenStudy – dein kostenloser, lokaler Lernraum mit Zusammenfassungen, Spaced-Repetition-Karteikarten, Quiz, Schreibmodus, Zuordnen und Lernplan.">
+  <meta name="description" content="OpenStudy – dein kostenloser, lokaler Lernraum mit Zusammenfassungen, Spaced-Repetition-Karteikarten, Quiz, Schreibmodus, Zuordnen und Lernplan. 100 % offline, ohne Konto, ohne Tracking.">
+  <meta name="keywords" content="Lernapp, Karteikarten, Spaced Repetition, Vokabeln lernen, Prüfungsvorbereitung, offline, OpenStudy">
+  <meta name="author" content="OpenStudy">
+  <meta name="color-scheme" content="light dark">
+  <meta property="og:title" content="OpenStudy — Dein lokaler Lernraum">
+  <meta property="og:description" content="Notizen werden offline zu Karteikarten, Quizzen und Lernplänen – mit echtem SM-2-Spaced-Repetition. Keine Anmeldung, kein Tracking.">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="de_DE">
+  <meta name="twitter:card" content="summary">
   <title>OpenStudy — Dein Lernraum</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%235546d6'/%3E%3Cpath d='M6.5 9.2c3.8-1.5 7.2-.8 9.5 1 2.3-1.8 5.7-2.5 9.5-1v13.6c-3.8-1.5-7.2-.8-9.5 1-2.3-1.8-5.7-2.5-9.5-1V9.2Z' fill='none' stroke='%23fff' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='M16 10.2v13.6' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E">
   <script>
@@ -22,6 +30,13 @@
 </head>
 <body>
   <a class="skip-link" href="#main-content">Zum Hauptinhalt springen</a>
+
+  <noscript>
+    <div class="noscript-banner">
+      <strong>JavaScript ist deaktiviert.</strong>
+      OpenStudy verarbeitet alle Inhalte ausschließlich lokal im Browser – bitte aktiviere JavaScript, um zu lernen.
+    </div>
+  </noscript>
 
   <div class="app-shell">
     <div class="sidebar-backdrop hidden" id="sidebar-backdrop" aria-hidden="true"></div>
@@ -207,6 +222,9 @@
               <button type="button" class="text-link" data-go="plan">Plan öffnen <span aria-hidden="true">→</span></button>
             </div>
             <div id="home-plan-container"></div>
+
+            <aside class="next-step-card" id="home-next-step" aria-live="polite"></aside>
+            <div id="home-learning-plan"></div>
           </div>
 
           <aside class="right-column" aria-label="Tagesstatus und Werkzeuge">
@@ -264,6 +282,9 @@
                 <span class="dot-legend"><i></i> Bereit heute</span>
                 <b id="due-card-count">0 Karten fällig</b>
               </div>
+              <button type="button" class="quick-tip-link" id="quick-help">
+                <span data-icon="keyboard"></span> Tastenkürzel &amp; Befehle (Strg+K)
+              </button>
             </article>
 
             <article class="widget-card focus-widget" id="focus-widget">
@@ -278,8 +299,11 @@
                   <button type="button" class="preset-pill" data-focus-preset="45">45m</button>
                 </div>
               </div>
+              <div class="focus-progress-track" aria-hidden="true">
+                <div class="focus-progress-fill" id="focus-progress-fill"></div>
+              </div>
               <div class="focus-display">
-                <b class="focus-clock" id="focus-clock">25:00</b>
+                <b class="focus-clock" id="focus-clock" role="timer" aria-live="off">25:00</b>
                 <div class="focus-controls">
                   <button type="button" class="button primary-button btn-sm" id="focus-toggle">
                     <span data-icon="play"></span><span>Start</span>
@@ -529,6 +553,7 @@
         <span><kbd>↑</kbd><kbd>↓</kbd> navigieren</span>
         <span><kbd>↵</kbd> öffnen</span>
         <span><kbd>ESC</kbd> schließen</span>
+        <span class="palette-footer-extra"><kbd>Strg</kbd>+<kbd>S</kbd> Backup · <kbd>?</kbd> Hilfe</span>
       </div>
     </section>
   </div>

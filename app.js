@@ -25,12 +25,27 @@
     analyzeMaterial,
     parseDelimitedCards,
     formatSetAsCSV,
+    formatSetAsTSV,
     formatSetAsMarkdown,
-    migrateState
+    migrateState,
+    clamp,
+    buildStudyQueue,
+    buildLearningPlan,
+    matchesSearch,
+    normalizeForSearch,
+    sortSets,
+    summarizeStudySession,
+    summarizeActivity,
+    parseBackupPayload,
+    lastNDays,
+    formatMinutes,
+    safeStorage
   } = engine;
 
   const STORE_KEY = 'openstudy.v2';
   const LEGACY_KEY = 'openstudy.v1';
+  const FOCUS_KEY = 'openstudy.focus';
+  const REMINDER_KEY = 'openstudy.reminder';
   const RING_CIRCUMFERENCE = 2 * Math.PI * 38; // 238.76
   const MODE_LABELS = {
     cards: 'Karteikarten',
@@ -44,6 +59,9 @@
   const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
   // ---- Application State ----
+
+  const storage = safeStorage('localStorage');
+  let storageBlocked = !storage;
 
   let state = loadState();
   let currentPage = 'home';
@@ -70,6 +88,7 @@
   let study = null;
   let studyClockInterval = null;
 
+
   // Focus Timer (Pomodoro-style)
   const focusTimer = {
     presetMinutes: 25,
@@ -80,40 +99,85 @@
     intervalId: null
   };
 
+  function readStorage(key) {
+    if (!storage) return null;
+    try {
+      return storage.getItem(key);
+    } catch {
+      return null;
+    }
+  }
+
+  function writeStorage(key, value) {
+    if (!storage) return false;
+    try {
+      storage.setItem(key, value);
+      storageBlocked = false;
+      return true;
+    } catch {
+      storageBlocked = true;
+      return false;
+    }
+  }
+
   function loadState() {
     const todayKey = localDateKey();
-    try {
-      const rawV2 = localStorage.getItem(STORE_KEY);
-      if (rawV2) {
+    const rawV2 = readStorage(STORE_KEY);
+    if (rawV2) {
+      try {
         return migrateState(JSON.parse(rawV2), starterData.createDefaultState, todayKey);
+      } catch {
+        // Never destroy broken data silently – keep a copy so nothing is lost.
+        writeStorage(`openstudy.corrupt.${Date.now()}`, rawV2);
       }
-      const rawV1 = localStorage.getItem(LEGACY_KEY);
-      if (rawV1) {
+    }
+    const rawV1 = readStorage(LEGACY_KEY);
+    if (rawV1) {
+      try {
         const migrated = migrateState(JSON.parse(rawV1), starterData.createDefaultState, todayKey);
-        localStorage.setItem(STORE_KEY, JSON.stringify(migrated));
+        writeStorage(STORE_KEY, JSON.stringify(migrated));
         return migrated;
+      } catch {
+        writeStorage(`openstudy.corrupt.v1.${Date.now()}`, rawV1);
       }
-    } catch {
-      // Fallback to fresh demo state if stored JSON is corrupted
     }
     return starterData.createDefaultState(todayKey);
   }
 
   function save() {
-    try {
-      localStorage.setItem(STORE_KEY, JSON.stringify(state));
-    } catch {
-      toast('Speicherplatz im Browser ist voll oder blockiert.', { type: 'error' });
+    const ok = writeStorage(STORE_KEY, JSON.stringify(state));
+    if (!ok && storageBlocked) {
+      toast(
+        storage
+          ? 'Speicher voll – bitte exportiere ein Backup und lösche alte Notizen.'
+          : 'Dieser Browser blockiert lokalen Speicher. Änderungen gelten nur bis zum Neuladen.',
+        { type: 'error', duration: 6000 }
+      );
     }
+    return ok;
   }
 
   function storageUsageBytes() {
+    const str = readStorage(STORE_KEY) || JSON.stringify(state);
     try {
-      const str = localStorage.getItem(STORE_KEY) || JSON.stringify(state);
       return new Blob([str]).size;
     } catch {
-      return 0;
+      return str.length * 2;
     }
+  }
+
+  async function storageQuotaInfo() {
+    const used = storageUsageBytes();
+    try {
+      if (navigator.storage?.estimate) {
+        const { usage, quota } = await navigator.storage.estimate();
+        if (quota) return { used, quota, pct: Math.min(100, (used / quota) * 100) };
+      }
+    } catch {
+      /* not supported */
+    }
+    // Typical localStorage allowance in modern browsers
+    return { used, quota: 5 * 1024 * 1024, pct: Math.min(100, (used / (5 * 1024 * 1024)) * 100) };
   }
 
   function getSet(id) {
@@ -168,18 +232,26 @@
     if (meta) meta.setAttribute('content', active === 'dark' ? '#0f111a' : '#f5f6fb');
     const toggleBtn = $('#theme-toggle');
     if (toggleBtn) {
+      const pref = state.profile.theme || 'light';
       toggleBtn.innerHTML = icon(active === 'dark' ? 'sun' : 'moon', 18);
-      toggleBtn.title = active === 'dark' ? 'Helles Design aktivieren' : 'Dunkles Design aktivieren';
+      const next = pref === 'light' ? 'dark' : pref === 'dark' ? 'system' : 'light';
+      toggleBtn.title = `Design: ${themeCycleLabel(pref)} · wechseln zu ${themeCycleLabel(next)}`;
       toggleBtn.setAttribute('aria-label', toggleBtn.title);
     }
   }
 
+  function themeCycleLabel(pref) {
+    return pref === 'system' ? 'Systemdesign' : pref === 'dark' ? 'Dunkles Design' : 'Helles Design';
+  }
+
   function toggleThemeQuick() {
-    const next = resolvedTheme() === 'dark' ? 'light' : 'dark';
+    // Cycle hell → dunkel → System → hell so the "system" option is reachable without the profile dialog.
+    const current = state.profile.theme || 'light';
+    const next = current === 'light' ? 'dark' : current === 'dark' ? 'system' : 'light';
     state.profile.theme = next;
     save();
     applyTheme();
-    toast(next === 'dark' ? 'Dunkles Design aktiviert.' : 'Helles Design aktiviert.');
+    toast(`${themeCycleLabel(next)} aktiv.`);
   }
 
   // ---- Static Icon Hydration ----
@@ -225,7 +297,21 @@
     }
 
     region.appendChild(el);
-    timer = setTimeout(remove, duration);
+    // Keep toast stacks readable on small screens
+    [...region.children].slice(0, -3).forEach((node) => node.remove());
+    timer = setTimeout(remove, clamp(duration, 1500, 9000));
+    if (type === 'error') el.setAttribute('role', 'alert');
+  }
+
+  // ---- Backup helper ----
+
+  function buildBackupPayload() {
+    return JSON.stringify({ app: 'OpenStudy', version: engine.STORE_VERSION, exportedAt: new Date().toISOString(), data: state }, null, 2);
+  }
+
+  function exportFullBackup() {
+    downloadFile(`openstudy-backup-${localDateKey()}.json`, buildBackupPayload(), 'application/json;charset=utf-8');
+    toast('Backup heruntergeladen.', { type: 'success' });
   }
 
   // ---- File Download Helper ----
@@ -323,7 +409,15 @@
     if (name === 'plan') renderPlan();
     if (name === 'progress') renderProgress();
 
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    updateDocumentTitle();
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
+  }
+
+  function updateDocumentTitle() {
+    const names = { home: 'Übersicht', library: 'Bibliothek', plan: 'Lernplan', progress: 'Lernfortschritt' };
+    const label = currentPage === 'detail' ? getSet(activeSetId)?.title || 'Lernset' : names[currentPage];
+    if (label) document.title = `${label} · OpenStudy`;
   }
 
   // ---- Profile & Sidebar Rendering ----
@@ -379,7 +473,7 @@
   function setCardMarkup(set, listView = false) {
     const stats = computeSetStats(set);
     const meta = getSubjectMeta(set.subject);
-    const lastLabel = formatRelativeDate(set.lastStudiedAt || set.createdAt);
+    const lastLabel = set.lastStudiedAt ? formatRelativeDate(set.lastStudiedAt) : 'Neu erstellt';
     const dueBadge = stats.total === 0
       ? `<span class="badge badge-new">Leer</span>`
       : stats.due > 0
@@ -576,6 +670,89 @@
     }
     $('#home-plan-container').innerHTML = primaryPlanHtml;
 
+    // Personal next-step hint: exam countdowns take priority, then streak warnings.
+    const nextStepEl = $('#home-next-step');
+    if (nextStepEl) {
+      const nextExam = state.exams
+        .filter((ex) => diffDays(todayKey, ex.date) >= 0)
+        .sort((a, b) => a.date.localeCompare(b.date))[0];
+      let stepHtml = '';
+      if (nextExam) {
+        const days = diffDays(todayKey, nextExam.date);
+        stepHtml = `<b>${days === 0 ? 'Heute' : days === 1 ? 'Morgen' : `In ${days} Tagen`}: ${esc(nextExam.title)}</b>
+          <span>${overall.due > 0 ? `${overall.due} fällige Karten jetzt wiederholen, um entspannt zu bleiben.` : 'Alles im Plan – halte heute kurz die Erinnerung wach.'}</span>`;
+      } else if (streak.current > 0 && !streak.studiedToday) {
+        stepHtml = `<b>Serie von ${streak.current} Tagen sichern</b><span>Eine 3-Minuten-Wiederholung reicht schon, um heute dranzubleiben.</span>`;
+      } else if (overall.due > 0) {
+        stepHtml = `<b>${overall.due} Karten bereit zur Wiederholung</b><span>Starte mit der Schnellwiederholung oder öffne ein fälliges Lernset.</span>`;
+      } else {
+        stepHtml = `<b>Alles auf dem neuesten Stand</b><span>Perfekter Moment für ein neues Lernset aus deinen Notizen.</span>`;
+      }
+      nextStepEl.innerHTML = `<span class="next-step-icon" data-icon="sparkles"></span><div>${stepHtml}</div>`;
+      hydrateIcons(nextStepEl);
+    }
+
+    // Time-boxed plan suggestion based on real due counts
+    const planEl = $('#home-learning-plan');
+    if (planEl) {
+      const dueList = state.sets
+        .map((s2) => {
+          const st = computeSetStats(s2, todayKey);
+          return { id: s2.id, title: s2.title, subject: s2.subject, due: st.due };
+        })
+        .filter((s2) => s2.due > 0);
+      const planData = buildLearningPlan(dueList, { dailyGoalMinutes: goalTarget });
+      if (!planData.blocks.length) {
+        planEl.innerHTML = '';
+      } else {
+        const doneToday = todayMinutes >= goalTarget;
+        planEl.innerHTML = `
+          <article class="mini-plan ${doneToday ? 'is-done' : ''}">
+            <div class="mini-plan-head">
+              <div>
+                <span class="small-overline">DEIN PLAN FÜR JETZT</span>
+                <h3>${doneToday ? 'Tagesziel erreicht – dieser Plan ist Bonus' : `${planData.totalMinutes} Minuten, ${planData.totalCards} Karten`}</h3>
+              </div>
+              <button type="button" class="button primary-button btn-sm" id="start-learning-plan">
+                ${icon('play', 13)}<span>Plan starten</span>
+              </button>
+            </div>
+            <ol class="mini-plan-steps">
+              ${planData.blocks.map((b) => `
+                <li>
+                  <span class="mini-plan-dot"></span>
+                  <span class="mini-plan-copy"><b>${esc(b.title)}</b><small>${esc(b.subject)} · ${b.minutes} min · ${b.cards} Karten · ${MODE_LABELS[b.mode] || 'Karteikarten'}</small></span>
+                  <button type="button" class="round-arrow" data-study="${esc(b.setId)}" data-study-mode="${esc(b.mode)}" data-study-scope="due" aria-label="${esc(b.title)} starten">${icon('arrowUpRight', 16)}</button>
+                </li>
+              `).join('')}
+            </ol>
+          </article>
+        `;
+        $('#start-learning-plan')?.addEventListener('click', () => {
+          const blocks = planData.blocks;
+          if (!blocks.length) return;
+          const items = [];
+          for (const block of blocks) {
+            const set = getSet(block.setId);
+            if (!set) continue;
+            const cards = getScopedCards(set, 'due').slice(0, Math.max(4, block.cards));
+            for (const c of cards) items.push({ setId: set.id, cardId: c.id });
+          }
+          if (!items.length) {
+            toast('Für den Plan sind gerade keine Karten verfügbar.', { type: 'info' });
+            return;
+          }
+          launchStudyItems({
+            items,
+            mode: 'cards',
+            title: 'Dein Tagesplan',
+            subject: 'Gemischt',
+            primarySetId: planData.blocks.length === 1 ? planData.blocks[0].setId : null
+          });
+        });
+      }
+    }
+
     // Daily goal SVG ring
     const ratio = Math.min(1, goalTarget > 0 ? todayMinutes / goalTarget : 0);
     const offset = RING_CIRCUMFERENCE * (1 - ratio);
@@ -634,7 +811,7 @@
 
   function renderLibrary() {
     const todayKey = localDateKey();
-    const term = librarySearchTerm.trim().toLocaleLowerCase('de');
+    const term = librarySearchTerm.trim();
 
     const libInput = $('#library-search');
     if (libInput && libInput.value !== librarySearchTerm) {
@@ -677,39 +854,13 @@
     }
 
     if (term) {
-      list = list.filter((s) => {
-        const hay = [
-          s.title,
-          s.subject,
-          s.summary || '',
-          ...(s.keywords || []),
-          ...(s.cards || []).flatMap((c) => [c.q, c.a])
-        ]
-          .join(' ')
-          .toLocaleLowerCase('de');
-        return hay.includes(term);
-      });
+      // AND search over title, subject, summary, keywords and card contents (umlaut tolerant)
+      list = list.filter((s) => matchesSearch(term, engine.setHaystack(s)));
     }
 
-    // Sort
+    // Sort (logic lives in the tested engine module)
     const sortVal = $('#sort-select')?.value || 'recent';
-    if (sortVal === 'name') {
-      list.sort((a, b) => a.title.localeCompare(b.title, 'de'));
-    } else if (sortVal === 'due') {
-      list.sort((a, b) => computeSetStats(b, todayKey).due - computeSetStats(a, todayKey).due);
-    } else if (sortVal === 'progress-desc') {
-      list.sort((a, b) => computeSetStats(b, todayKey).progress - computeSetStats(a, todayKey).progress);
-    } else if (sortVal === 'progress-asc') {
-      list.sort((a, b) => computeSetStats(a, todayKey).progress - computeSetStats(b, todayKey).progress);
-    } else if (sortVal === 'cards') {
-      list.sort((a, b) => b.cards.length - a.cards.length);
-    } else {
-      list.sort((a, b) => {
-        const ia = state.recent.indexOf(a.id);
-        const ib = state.recent.indexOf(b.id);
-        return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib);
-      });
-    }
+    list = sortSets(list, sortVal, { recent: state.recent, todayKey });
 
     const isList = state.viewMode === 'list';
     const grid = $('#library-grid');
@@ -724,7 +875,7 @@
     $('#empty-library').classList.toggle('hidden', list.length > 0);
     $('#reset-filters-btn').classList.toggle('hidden', !hasFilters);
     $('#empty-library-text').textContent = hasFilters
-      ? 'Für deine aktuellen Filter wurden keine Lernsets gefunden.'
+      ? `Für „${librarySearchTerm.trim() || activeSubject || activeFilter}“ wurden keine Lernsets gefunden. Prüfe die Schreibweise oder setze die Filter zurück.`
       : 'Du hast noch keine Lernsets. Erstelle dein erstes Set in wenigen Sekunden.';
   }
 
@@ -794,6 +945,10 @@
               ${icon('plus', 15)}<span>Karte hinzufügen</span>
             </button>
           </div>
+        </div>
+        <div class="list-meta-row">
+          <span>${filteredCards.length} von ${set.cards.length} Karten sichtbar${q ? ` · Suche „${esc(detailSearchTerm)}“` : ''}</span>
+          <span>${stats.due} fällig · ${stats.mastered} gemeistert</span>
         </div>
         ${filteredCards.length ? `
           <div class="card-list">
@@ -879,6 +1034,7 @@
             </div>
             <div class="settings-btn-row">
               <button type="button" class="button secondary-button btn-sm" data-export-set="csv">${icon('download', 14)} CSV</button>
+              <button type="button" class="button secondary-button btn-sm" data-export-set="tsv">${icon('download', 14)} Anki (TSV)</button>
               <button type="button" class="button secondary-button btn-sm" data-export-set="md">${icon('download', 14)} Markdown</button>
               <button type="button" class="button secondary-button btn-sm" data-export-set="json">${icon('download', 14)} JSON</button>
             </div>
@@ -939,7 +1095,7 @@
               <span class="badge badge-tone-${esc(meta.color)}">${esc(set.subject)}</span>
               <h1>${esc(set.title)}</h1>
               <div class="detail-meta-row">
-                <span>Zuletzt gelernt: ${esc(formatRelativeDate(set.lastStudiedAt || set.createdAt))}</span>
+                <span>${set.lastStudiedAt ? `Zuletzt gelernt: ${esc(formatRelativeDate(set.lastStudiedAt))}` : 'Noch nicht gelernt'}</span>
                 <span>·</span>
                 <span>${set.minutes || 0} min gesamt</span>
               </div>
@@ -1211,45 +1367,37 @@
     if (periodSel) periodSel.value = progressPeriod;
 
     const daysCount = progressPeriod === 'all' ? 30 : Number(progressPeriod) || 7;
-    const dayKeys = Array.from({ length: daysCount }, (_, i) => addDays(todayKey, -(daysCount - 1 - i)));
+    const dayKeys = lastNDays(daysCount, todayKey);
+    const periodStats = progressPeriod === 'all'
+      ? summarizeActivity(state.activityLog, Object.keys(state.activityLog).sort(), {
+          dailyGoalMinutes: goalTarget,
+          totals: state.totals
+        })
+      : summarizeActivity(state.activityLog, dayKeys, { dailyGoalMinutes: goalTarget });
 
-    let periodMinutes = 0;
-    let periodCards = 0;
-    let periodCorrect = 0;
-    let goalDays = 0;
-
-    if (progressPeriod === 'all') {
-      periodMinutes = state.totals.minutes || 0;
-      periodCards = state.totals.cards || 0;
-      periodCorrect = state.totals.correct || 0;
-      goalDays = Object.values(state.activityLog).filter((v) => (v.minutes || 0) >= goalTarget).length;
-    } else {
-      for (const k of dayKeys) {
-        const entry = state.activityLog[k];
-        if (!entry) continue;
-        periodMinutes += entry.minutes || 0;
-        periodCards += entry.cards || 0;
-        periodCorrect += entry.correct || 0;
-        if ((entry.minutes || 0) >= goalTarget) goalDays += 1;
-      }
-    }
-
-    const accuracy = periodCards > 0 ? Math.round((Math.min(periodCorrect, periodCards) / periodCards) * 100) : null;
+    const periodMinutes = periodStats.minutes;
+    const periodCards = periodStats.cards;
+    const periodCorrect = periodStats.correct;
+    const goalDays = periodStats.goalDays;
+    const accuracy = periodStats.accuracy;
     const streak = computeStreak(state.activityLog, todayKey);
     const periodLabel = progressPeriod === 'all' ? 'GESAMT' : `LETZTE ${daysCount} TAGE`;
+    const bestDayLabel = periodStats.bestDay.key
+      ? new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'short' }).format(engine.parseDateKey(periodStats.bestDay.key))
+      : null;
 
     $('#progress-stats').innerHTML = `
       <article class="stat-card">
         <span class="stat-icon indigo-icon">${icon('clock', 19)}</span>
         <span class="stat-label">LERNZEIT (${periodLabel})</span>
         <b>${periodMinutes} <small>min</small></b>
-        <p><span class="positive">${goalDays}×</span> Tagesziel erreicht</p>
+        <p><span class="positive">${goalDays}×</span> Tagesziel erreicht${bestDayLabel ? ` · Bestwert ${bestDayLabel}` : ''}</p>
       </article>
       <article class="stat-card">
         <span class="stat-icon peach-icon">${icon('layers', 19)}</span>
         <span class="stat-label">WIEDERHOLTE KARTEN</span>
         <b>${periodCards}</b>
-        <p>Aktive Abrufe in diesem Zeitraum</p>
+        <p>${periodStats.activeDays > 0 ? `Ø ${periodStats.avgMinutes} min an ${periodStats.activeDays} aktiven Tagen` : 'Aktive Abrufe in diesem Zeitraum'}</p>
       </article>
       <article class="stat-card">
         <span class="stat-icon sky-icon">${icon('target', 19)}</span>
@@ -1276,7 +1424,7 @@
     $('#chart-subtitle').textContent = progressPeriod === 'all'
       ? 'Verlauf der letzten 30 Tage (Gesamtzeit oben)'
       : `Aktivität der letzten ${daysCount} Tage · Tagesziel ${goalTarget} min`;
-    $('#chart-total').textContent = `${chartTotal} min`;
+    $('#chart-total').textContent = `${chartTotal} min gesamt · Ø ${formatMinutes(daysCount ? chartTotal / daysCount : 0)} pro Tag`;
 
     const barsHtml = dayKeys
       .map((k, idx) => {
@@ -1447,10 +1595,13 @@
       btn.innerHTML = focusTimer.running
         ? `${icon('pause', 14)}<span>Pause</span>`
         : `${icon('play', 14)}<span>${focusTimer.elapsedTotalSec > 0 ? 'Weiter' : 'Start'}</span>`;
+      btn.setAttribute('aria-pressed', String(focusTimer.running));
     }
 
     $$('[data-focus-preset]').forEach((p) => {
-      p.classList.toggle('active', Number(p.dataset.focusPreset) === focusTimer.presetMinutes);
+      const active = Number(p.dataset.focusPreset) === focusTimer.presetMinutes;
+      p.classList.toggle('active', active);
+      p.setAttribute('aria-pressed', String(active));
     });
 
     const pill = $('#topbar-timer-pill');
@@ -1458,6 +1609,89 @@
     if (pill && pillText) {
       pillText.textContent = txt;
       pill.classList.toggle('hidden', !focusTimer.running && focusTimer.elapsedTotalSec === 0);
+    }
+
+    const widget = $('#focus-widget');
+    if (widget) widget.classList.toggle('is-running', focusTimer.running);
+
+    if (document.title && !study) {
+      const pageLabel = currentPage === 'detail' ? getSet(activeSetId)?.title || 'Lernset' : ({ home: 'Übersicht', library: 'Bibliothek', plan: 'Lernplan', progress: 'Lernfortschritt' }[currentPage] || 'Lernraum');
+      const base = `${pageLabel} · OpenStudy`;
+      document.title = focusTimer.running ? `${txt} · ${base}` : base;
+    }
+    updateProgressBar();
+  }
+
+  function updateProgressBar() {
+    const bar = $('#focus-progress-fill');
+    if (bar) {
+      const total = Math.max(1, focusTimer.presetMinutes * 60);
+      const pct = clamp(((total - focusTimer.remainingSec) / total) * 100, 0, 100);
+      bar.style.width = `${pct.toFixed(1)}%`;
+    }
+  }
+
+  function persistFocusTimer() {
+    if (!storage) return;
+    try {
+      if (!focusTimer.running && focusTimer.elapsedTotalSec === 0 && focusTimer.remainingSec === focusTimer.presetMinutes * 60) {
+        storage.removeItem(FOCUS_KEY);
+        return;
+      }
+      storage.setItem(FOCUS_KEY, JSON.stringify({
+        presetMinutes: focusTimer.presetMinutes,
+        remainingSec: focusTimer.remainingSec,
+        elapsedTotalSec: focusTimer.elapsedTotalSec,
+        elapsedLoggedSec: focusTimer.elapsedLoggedSec,
+        running: focusTimer.running,
+        lastTick: Date.now()
+      }));
+    } catch {
+      /* storage optional */
+    }
+  }
+
+  // Keep the timer honest when the tab is hidden (browsers throttle intervals).
+  document.addEventListener('visibilitychange', () => {
+    if (!focusTimer.running) return;
+    renderFocusTimerUI();
+    if (!document.hidden) {
+      // Re-sync immediately after returning to the tab
+      const now = Date.now();
+      const delta = clamp(Math.round((now - (focusTimer.lastTickAt || now)) / 1000), 0, 3600);
+      focusTimer.lastTickAt = now;
+      focusTimer.remainingSec = Math.max(0, focusTimer.remainingSec - delta);
+      focusTimer.elapsedTotalSec += delta;
+      if (focusTimer.remainingSec <= 0) completeFocusBlock();
+      else renderFocusTimerUI();
+    }
+  });
+
+  function restoreFocusTimer() {
+    const raw = readStorage(FOCUS_KEY);
+    if (!raw) return;
+    try {
+      const saved = JSON.parse(raw);
+      const preset = clamp(Number(saved.presetMinutes) || 25, 1, 180);
+      focusTimer.presetMinutes = preset;
+      focusTimer.remainingSec = clamp(Number(saved.remainingSec) || preset * 60, 0, preset * 60);
+      focusTimer.elapsedTotalSec = Math.max(0, Number(saved.elapsedTotalSec) || 0);
+      focusTimer.elapsedLoggedSec = Math.min(focusTimer.elapsedTotalSec, Math.max(0, Number(saved.elapsedLoggedSec) || 0));
+      if (saved.running && saved.lastTick) {
+        // Catch up on time that passed while the tab was closed.
+        const away = clamp(Math.floor((Date.now() - Number(saved.lastTick)) / 1000), 0, preset * 60 * 4);
+        if (away > 0) {
+          focusTimer.elapsedTotalSec += away;
+          focusTimer.remainingSec = Math.max(0, focusTimer.remainingSec - away);
+        }
+        focusTimer.running = false; // never auto-start audio/timers without user interaction
+        if (focusTimer.remainingSec === 0) {
+          focusTimer.remainingSec = preset * 60;
+        }
+        toast(`Fokus-Timer fortgesetzt: noch ${formatMMSS(focusTimer.remainingSec)}.`);
+      }
+    } catch {
+      /* ignore broken timer state */
     }
   }
 
@@ -1476,63 +1710,110 @@
     return 0;
   }
 
+  function startFocusInterval() {
+    if (focusTimer.intervalId) clearInterval(focusTimer.intervalId);
+    focusTimer.lastTickAt = Date.now();
+    focusTimer.intervalId = setInterval(() => {
+      const now = Date.now();
+      const delta = clamp(Math.round((now - (focusTimer.lastTickAt || now)) / 1000), 0, 5);
+      focusTimer.lastTickAt = now;
+      focusTimer.remainingSec -= delta;
+      focusTimer.elapsedTotalSec += delta;
+      if (focusTimer.remainingSec <= 0) {
+        completeFocusBlock();
+        return;
+      }
+      if (focusTimer.elapsedTotalSec % 30 === 0) persistFocusTimer();
+      renderFocusTimerUI();
+    }, 500);
+  }
+
+  function stopFocusInterval() {
+    if (focusTimer.intervalId) clearInterval(focusTimer.intervalId);
+    focusTimer.intervalId = null;
+  }
+
+  function completeFocusBlock() {
+    stopFocusInterval();
+    focusTimer.running = false;
+    focusTimer.remainingSec = 0;
+    renderFocusTimerUI();
+    const credit = flushFocusMinutes(true);
+    state.sessions.unshift({
+      id: uid('sess'),
+      setId: null,
+      setTitle: `${focusTimer.presetMinutes}-Minuten Fokusblock`,
+      subject: 'Fokus',
+      mode: 'focus',
+      minutes: focusTimer.presetMinutes,
+      reviewed: 0,
+      correct: 0,
+      at: new Date().toISOString()
+    });
+    state.sessions = state.sessions.slice(0, 60);
+    save();
+    focusTimer.remainingSec = focusTimer.presetMinutes * 60;
+    focusTimer.elapsedTotalSec = 0;
+    focusTimer.elapsedLoggedSec = 0;
+    persistFocusTimer();
+    toast(`Fokusblock geschafft! ${credit > 0 ? `+${credit} min gespeichert.` : 'Zeit für eine kurze Pause.'}`, { type: 'success', duration: 5000 });
+    if (currentPage === 'home') renderHome();
+    if (currentPage === 'progress') renderProgress();
+    renderFocusTimerUI();
+  }
+
   function toggleFocusTimer() {
     if (focusTimer.running) {
-      clearInterval(focusTimer.intervalId);
-      focusTimer.intervalId = null;
+      stopFocusInterval();
       focusTimer.running = false;
       const logged = flushFocusMinutes(false);
+      persistFocusTimer();
       if (logged > 0) toast(`${logged} Fokus-Minute${logged === 1 ? '' : 'n'} zum Tagesziel gezählt.`, { type: 'success' });
       renderFocusTimerUI();
       return;
     }
-
+    // Resuming after the clock hit zero restarts a fresh block.
+    if (focusTimer.remainingSec <= 0) focusTimer.remainingSec = focusTimer.presetMinutes * 60;
     focusTimer.running = true;
-    focusTimer.intervalId = setInterval(() => {
-      focusTimer.remainingSec -= 1;
-      focusTimer.elapsedTotalSec += 1;
-      if (focusTimer.remainingSec <= 0) {
-        clearInterval(focusTimer.intervalId);
-        focusTimer.intervalId = null;
-        focusTimer.running = false;
-        const credit = flushFocusMinutes(true);
-        state.sessions.unshift({
-          id: uid('sess'),
-          setId: null,
-          setTitle: `${focusTimer.presetMinutes}-Minuten Fokusblock`,
-          subject: 'Fokus',
-          mode: 'focus',
-          minutes: focusTimer.presetMinutes,
-          reviewed: 0,
-          correct: 0,
-          at: new Date().toISOString()
-        });
-        state.sessions = state.sessions.slice(0, 60);
-        save();
-        focusTimer.remainingSec = focusTimer.presetMinutes * 60;
-        focusTimer.elapsedTotalSec = 0;
-        focusTimer.elapsedLoggedSec = 0;
-        toast(`Fokusblock geschafft! ${credit > 0 ? `+${credit} min gespeichert.` : 'Zeit für eine kurze Pause.'}`, { type: 'success', duration: 5000 });
-        if (currentPage === 'home') renderHome();
-        if (currentPage === 'progress') renderProgress();
-      }
-      renderFocusTimerUI();
-    }, 1000);
+    startFocusInterval();
+    persistFocusTimer();
     renderFocusTimerUI();
   }
 
   function setFocusPreset(minutes) {
+    const preset = clamp(Math.round(Number(minutes) || 25), 1, 180);
     if (focusTimer.running) {
-      clearInterval(focusTimer.intervalId);
-      focusTimer.intervalId = null;
+      stopFocusInterval();
       focusTimer.running = false;
       flushFocusMinutes(false);
     }
-    focusTimer.presetMinutes = minutes;
-    focusTimer.remainingSec = minutes * 60;
+    focusTimer.presetMinutes = preset;
+    focusTimer.remainingSec = preset * 60;
     focusTimer.elapsedTotalSec = 0;
     focusTimer.elapsedLoggedSec = 0;
+    persistFocusTimer();
     renderFocusTimerUI();
+  }
+
+  // ---- Daily Reminder (once per day, dismissible) ----
+
+  function showDailyReminder() {
+    const todayKey = localDateKey();
+    if (readStorage(REMINDER_KEY) === todayKey) return;
+    const overall = computeOverallMastery(state.sets, todayKey);
+    const todayMinutes = state.activityLog[todayKey]?.minutes || 0;
+    const goal = state.profile.dailyGoalMinutes || 20;
+    if (todayMinutes >= goal && overall.due === 0) return;
+    writeStorage(REMINDER_KEY, todayKey);
+    setTimeout(() => {
+      if (overall.due > 0) {
+        toast(`Guten Einstieg! ${overall.due} Karten sind heute fällig – eine kurze Runde reicht.`, {
+          type: 'info',
+          duration: 6500,
+          undo: null
+        });
+      }
+    }, 900);
   }
 
   // ---- Notifications Popover ----
@@ -1657,10 +1938,25 @@
     const dialog = $('#modal');
     dialog.className = `modal ${size}`.trim();
     $('#modal-content').innerHTML = html;
+    // Guarantee the dialog always has a label, even if a template forgot the heading id
+    if (!$('#modal-title')) {
+      const heading = $('#modal-content h2');
+      if (heading) heading.id = 'modal-title';
+      else dialog.removeAttribute('aria-labelledby');
+    }
     backdrop.classList.remove('hidden');
     document.body.style.overflow = 'hidden';
-    const firstInput = $('#modal input:not([type="hidden"]), #modal textarea, #modal select');
-    (firstInput || $('#modal-close')).focus();
+    // Prefer the first empty text field; fall back to the first control so typing starts immediately.
+    const controls = $$('#modal input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]), #modal textarea, #modal select')
+      .filter((el) => !el.closest('.hidden') && !el.disabled);
+    const emptyField = controls.find((el) => ['INPUT', 'TEXTAREA'].includes(el.tagName) && !el.value);
+    const firstInput = emptyField || controls[0];
+    if (firstInput) {
+      firstInput.focus();
+      if (firstInput.tagName === 'INPUT' && firstInput.type === 'text' && firstInput.value) firstInput.select();
+    } else {
+      $('#modal-close').focus();
+    }
   }
 
   function closeModal() {
@@ -1701,8 +1997,16 @@
         { size: 'modal-sm' }
       );
       modalCancelHook = () => settle(false);
-      $('#confirm-cancel').addEventListener('click', () => { settle(false); closeModal(); });
-      $('#confirm-ok').addEventListener('click', () => { settle(true); closeModal(); });
+      const finish = (value) => { settle(value); closeModal(); };
+      $('#confirm-cancel').addEventListener('click', () => finish(false));
+      $('#confirm-ok').addEventListener('click', () => finish(true));
+      // Enter confirms, Shift+Enter is reserved for textareas inside other dialogs
+      $('#modal').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey && $('#confirm-ok')) {
+          e.preventDefault();
+          finish(true);
+        }
+      });
       $('#confirm-ok').focus();
     });
   }
@@ -1789,8 +2093,21 @@
           });
         };
 
-        $('#pv-back').addEventListener('click', () => {
+        $('#pv-back').addEventListener('click', async () => {
           syncPvInputs();
+          const original = draft.originalCards || [];
+          const edited =
+            pv.cards.length !== original.length ||
+            pv.cards.some((c, idx) => c.q !== (original[idx]?.q ?? '') || c.a !== (original[idx]?.a ?? ''));
+          if (edited) {
+            const ok = await confirmDialog({
+              title: 'Vorschau verlassen?',
+              message: 'Deine Anpassungen in der Vorschau gehen verloren, wenn du zum Material zurückkehrst.',
+              confirmLabel: 'Verwerfen',
+              danger: true
+            });
+            if (!ok) return;
+          }
           draft.step = 'input';
           renderStep();
         });
@@ -2081,7 +2398,13 @@
             ? `${n} Karte${n === 1 ? '' : 'n'} erkannt.`
             : 'Eine Karte pro Zeile (z. B. Begriff;Antwort).';
         };
-        $('#csv-text').addEventListener('input', refreshCount);
+        $('#csv-text').addEventListener('input', () => {
+      if ($('#csv-text').value.length > 500000) {
+        toast('Der CSV-Inhalt ist sehr lang – bitte teile die Datei in kleinere Teile auf.', { type: 'error' });
+        return;
+      }
+      refreshCount();
+    });
         $('#csv-delim').addEventListener('change', refreshCount);
         $('#pick-csv-file').addEventListener('click', () => $('#csv-file-input').click());
         $('#csv-file-input').addEventListener('change', async (e) => {
@@ -2123,6 +2446,7 @@
             return;
           }
           draft.preview = { summary: result.summary, keywords: result.keywords, cards: result.cards };
+          draft.originalCards = result.cards.map((c) => ({ q: c.q, a: c.a }));
           draft.step = 'preview';
           renderStep();
         } else if (draft.tab === 'csv') {
@@ -2136,6 +2460,7 @@
             keywords: extractKeywords(cards.map((c) => c.q).join(' '), 6),
             cards
           };
+          draft.originalCards = cards.map((c) => ({ q: c.q, a: c.a }));
           draft.step = 'preview';
           renderStep();
         } else {
@@ -2298,6 +2623,17 @@
       if (filled.length >= 2) {
         options = filled;
         correctAnswer = rawOpts[checkedIdx] || filled[0];
+      }
+
+      const duplicate = set.cards.find(
+        (c) => c.id !== existing?.id && normalizeForSearch(c.q) === normalizeForSearch(q)
+      );
+      if (duplicate) {
+        toast('Diese Frage existiert im Lernset bereits – bearbeite besser die vorhandene Karte.', {
+          type: 'error',
+          duration: 5200
+        });
+        return;
       }
 
       if (existing) {
@@ -2592,6 +2928,14 @@
           <b>${state.sets.length}</b> Lernsets · <b>${overall.total}</b> Karten (${overall.mastered} gemeistert) · <b>${state.totals.minutes}</b> Lernminuten gesamt
         </div>
 
+        <label class="toggle-row" for="prof-reminders">
+          <span>
+            <b>Tägliche Erinnerung</b>
+            <small>Beim ersten Öffnen am Tag an fällige Karten erinnern</small>
+          </span>
+          <input id="prof-reminders" type="checkbox" ${state.profile.reminders !== false ? 'checked' : ''}>
+        </label>
+
         <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px">
           <button type="button" class="button secondary-button btn-sm" id="backup-export-btn">${icon('download', 14)} Backup exportieren (.json)</button>
           <button type="button" class="button secondary-button btn-sm" id="backup-import-btn">${icon('upload', 14)} Backup importieren</button>
@@ -2611,11 +2955,7 @@
         $$('[data-av-color]').forEach((x) => x.classList.toggle('selected', x === b));
       })
     );
-    $('#backup-export-btn').addEventListener('click', () => {
-      const payload = JSON.stringify({ exportedAt: new Date().toISOString(), app: 'OpenStudy', data: state }, null, 2);
-      downloadFile(`openstudy-backup-${localDateKey()}.json`, payload, 'application/json;charset=utf-8');
-      toast('Backup heruntergeladen.', { type: 'success' });
-    });
+    $('#backup-export-btn').addEventListener('click', exportFullBackup);
     $('#backup-import-btn').addEventListener('click', () => $('#global-backup-input').click());
     $('#reset-all-btn').addEventListener('click', async () => {
       const ok = await confirmDialog({
@@ -2641,6 +2981,7 @@
       state.profile.dailyGoalMinutes = Math.max(5, Math.min(180, Math.round(Number($('#prof-goal').value) || 20)));
       state.profile.theme = $('#prof-theme').value;
       state.profile.avatarColor = avatarColor;
+      state.profile.reminders = $('#prof-reminders')?.checked !== false;
       save();
       applyTheme();
       renderAll();
@@ -2659,8 +3000,8 @@
       <h2 id="modal-title">Dein Lernraum. Deine Daten.</h2>
       <p class="modal-intro">OpenStudy läuft vollständig offline in deinem Browser – ohne Konto, ohne Tracking und ohne Server-Upload.</p>
       <div class="preview-box">
-        <div class="set-progress-head"><span>Lokaler Speicherverbrauch</span><b>${kb} KB / ~5 MB</b></div>
-        <div class="progress-track"><div class="progress-fill" style="width:${Math.max(1, pct).toFixed(1)}%"></div></div>
+        <div class="set-progress-head"><span>Lokaler Speicherverbrauch</span><b id="storage-usage-label">${kb} KB / ~5 MB</b></div>
+        <div class="progress-track"><div class="progress-fill" id="storage-usage-bar" style="width:${Math.max(1, pct).toFixed(1)}%"></div></div>
       </div>
       <div class="info-list">
         <div class="info-row"><b>Keine Uploads:</b> Texte, Markdown- und CSV-Dateien werden lokal per JavaScript-Heuristik verarbeitet (kein externes KI-Modell).</div>
@@ -2674,10 +3015,15 @@
       `,
       { size: 'modal-sm' }
     );
-    $('#privacy-export').addEventListener('click', () => {
-      const payload = JSON.stringify({ exportedAt: new Date().toISOString(), app: 'OpenStudy', data: state }, null, 2);
-      downloadFile(`openstudy-backup-${localDateKey()}.json`, payload, 'application/json;charset=utf-8');
-      toast('Backup heruntergeladen.', { type: 'success' });
+    $('#privacy-export').addEventListener('click', exportFullBackup);
+
+    storageQuotaInfo().then(({ used, quota, pct: usedPct }) => {
+      const label = $('#storage-usage-label');
+      const bar = $('#storage-usage-bar');
+      if (!label || !bar) return;
+      const fmt = (n) => (n >= 1024 * 1024 ? `${(n / (1024 * 1024)).toFixed(1)} MB` : `${(n / 1024).toFixed(1)} KB`);
+      label.textContent = `${fmt(used)} von ${fmt(quota)}`;
+      bar.style.width = `${Math.max(1, usedPct).toFixed(1)}%`;
     });
   }
 
@@ -2831,61 +3177,59 @@
       toast('Datei zu groß (max. 5 MB).', { type: 'error' });
       return;
     }
+    let text = '';
     try {
-      const parsed = JSON.parse(await file.text());
-      // Full backup
-      const candidate = parsed?.data && Array.isArray(parsed.data.sets) ? parsed.data : Array.isArray(parsed?.sets) ? parsed : null;
-      if (candidate) {
-        const ok = await confirmDialog({
-          kicker: 'BACKUP IMPORTIEREN',
-          title: 'Komplettes Backup laden?',
-          message: `Dieses Backup enthält ${candidate.sets.length} Lernset${candidate.sets.length === 1 ? '' : 's'}. Dein aktueller lokaler Stand wird dadurch ersetzt.`,
-          confirmLabel: 'Backup wiederherstellen'
-        });
-        if (!ok) return;
-        state = migrateState(candidate, starterData.createDefaultState, localDateKey());
-        save();
-        applyTheme();
-        renderAll();
-        goPage('home');
-        toast('Backup erfolgreich wiederhergestellt.', { type: 'success' });
-        return;
-      }
-
-      // Single exported set
-      if (parsed && parsed.title && Array.isArray(parsed.cards)) {
-        const sub = ensureSubject(parsed.subject || 'Allgemein');
-        const imported = {
-          id: uid('set'),
-          title: String(parsed.title).trim().slice(0, 80),
-          subject: sub,
-          summary: String(parsed.summary || '').trim(),
-          sourceText: String(parsed.sourceText || '').trim(),
-          keywords: Array.isArray(parsed.keywords) ? parsed.keywords : [],
-          cards: parsed.cards.filter((c) => c && c.q && c.a).map((c) => createCard({ ...c, id: uid('card') })),
-          minutes: 0,
-          favorite: false,
-          createdAt: new Date().toISOString(),
-          lastStudiedAt: null
-        };
-        if (!imported.cards.length) {
-          toast('Das Lernset enthält keine gültigen Karten.', { type: 'error' });
-          return;
-        }
-        state.sets.unshift(imported);
-        addRecent(imported.id);
-        save();
-        closeModal();
-        renderAll();
-        goPage('detail', { setId: imported.id });
-        toast(`Lernset „${imported.title}“ importiert.`, { type: 'success' });
-        return;
-      }
-
-      toast('Unbekanntes JSON-Format.', { type: 'error' });
+      text = await file.text();
     } catch {
-      toast('Die JSON-Datei konnte nicht gelesen werden.', { type: 'error' });
+      toast('Die Datei konnte nicht gelesen werden.', { type: 'error' });
+      return;
     }
+    const result = parseBackupPayload(text);
+    if (!result.ok) {
+      toast(result.error, { type: 'error', duration: 5000 });
+      return;
+    }
+
+    if (result.kind === 'backup') {
+      const ok = await confirmDialog({
+        kicker: 'BACKUP IMPORTIEREN',
+        title: 'Komplettes Backup laden?',
+        message: `${result.setCount} Lernset${result.setCount === 1 ? '' : 's'} mit ${result.cardCount} Karten. Dein aktueller lokaler Stand wird dadurch ersetzt.`,
+        confirmLabel: 'Backup wiederherstellen'
+      });
+      if (!ok) return;
+      state = migrateState(result.data, starterData.createDefaultState, localDateKey());
+      save();
+      applyTheme();
+      renderAll();
+      goPage('home');
+      toast(`Backup mit ${state.sets.length} Lernsets wiederhergestellt.`, { type: 'success' });
+      return;
+    }
+
+    // Single exported set – always appended, never destructive
+    const parsed = result.data;
+    const sub = ensureSubject(parsed.subject || 'Allgemein');
+    const imported = {
+      id: uid('set'),
+      title: String(parsed.title).trim().slice(0, 80),
+      subject: sub,
+      summary: String(parsed.summary || '').trim(),
+      sourceText: String(parsed.sourceText || '').trim(),
+      keywords: Array.isArray(parsed.keywords) ? parsed.keywords.filter((k) => typeof k === 'string').slice(0, 12) : [],
+      cards: parsed.cards.filter((c) => c && c.q && c.a).map((c) => createCard({ ...c, id: uid('card') })),
+      minutes: 0,
+      favorite: false,
+      createdAt: new Date().toISOString(),
+      lastStudiedAt: null
+    };
+    state.sets.unshift(imported);
+    addRecent(imported.id);
+    save();
+    closeModal();
+    renderAll();
+    goPage('detail', { setId: imported.id });
+    toast(`Lernset „${imported.title}“ mit ${imported.cards.length} Karten importiert.`, { type: 'success' });
   }
 
   // ---- Web Speech Read-Aloud ----
@@ -2903,6 +3247,29 @@
     window.speechSynthesis.speak(utter);
   }
 
+  async function copyText(text, successMessage = 'In die Zwischenablage kopiert.') {
+    const value = String(text || '');
+    if (!value) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(value);
+      } else {
+        const area = document.createElement('textarea');
+        area.value = value;
+        area.setAttribute('readonly', '');
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        document.execCommand('copy');
+        area.remove();
+      }
+      toast(successMessage, { type: 'success' });
+    } catch {
+      toast('Kopieren wurde vom Browser blockiert.', { type: 'error' });
+    }
+  }
+
   // ---- Dedicated Study Stage (Flashcards / Quiz / Write / Match) ----
 
   function startMixedQuickReview(mode = 'cards') {
@@ -2915,7 +3282,8 @@
           cardId: card.id,
           due: isCardDue(card, todayKey),
           starred: Boolean(card.starred),
-          box: card.box || 0
+          box: card.box || 0,
+          lapses: card.lapses || 0
         });
       }
     }
@@ -2924,16 +3292,41 @@
       openCreateSetModal();
       return;
     }
-    pool.sort((a, b) => {
-      if (a.due !== b.due) return a.due ? -1 : 1;
-      if (a.starred !== b.starred) return a.starred ? -1 : 1;
-      return a.box - b.box;
-    });
-    const picked = pool.slice(0, Math.min(8, pool.length)).map(({ setId, cardId }) => ({ setId, cardId }));
+    const picked = buildStudyQueue(pool, { limit: 10, mixNew: 0.3 }).map(({ setId, cardId }) => ({ setId, cardId }));
     launchStudyItems({
       items: picked,
       mode,
       title: 'Schnellwiederholung',
+      subject: 'Gemischt',
+      primarySetId: null
+    });
+  }
+
+  function startWeakCardsReview() {
+    const todayKey = localDateKey();
+    const pool = [];
+    for (const set of state.sets) {
+      for (const card of set.cards) {
+        const weak = card.starred || (Number(card.lapses) || 0) > 0 || (Number(card.box) || 0) === 0;
+        if (!weak) continue;
+        pool.push({
+          setId: set.id,
+          cardId: card.id,
+          due: isCardDue(card, todayKey),
+          starred: Boolean(card.starred),
+          box: card.box || 0,
+          lapses: card.lapses || 0
+        });
+      }
+    }
+    if (!pool.length) {
+      toast('Noch keine schwierigen Karten gesammelt – markiere Karten mit der Flagge oder vergib „Nochmal“.', { type: 'info' });
+      return;
+    }
+    launchStudyItems({
+      items: buildStudyQueue(pool, { limit: 12, mixNew: 0 }).map(({ setId, cardId }) => ({ setId, cardId })),
+      mode: 'cards',
+      title: 'Schwierige Karten',
       subject: 'Gemischt',
       primarySetId: null
     });
@@ -2946,7 +3339,12 @@
       return;
     }
     let cards = getScopedCards(set, scope);
-    if (!cards.length) cards = set.cards;
+    if (!cards.length) {
+      if (scope !== 'all') {
+        toast('Für diesen Umfang gibt es gerade keine Karten – wir üben stattdessen alle Karten.', { type: 'info' });
+      }
+      cards = set.cards;
+    }
     if (mode === 'match' && cards.length < 2) {
       toast('Für „Zuordnen“ werden mindestens 2 Karten benötigt.', { type: 'error' });
       return;
@@ -2995,6 +3393,7 @@
     studyPreviousFocus = document.activeElement;
     $('#study-overlay').classList.remove('hidden');
     document.body.style.overflow = 'hidden';
+    document.title = `${study.title} · OpenStudy`;
 
     if (studyClockInterval) clearInterval(studyClockInterval);
     studyClockInterval = setInterval(() => {
@@ -3079,6 +3478,7 @@
       studyPreviousFocus.focus();
     }
     studyPreviousFocus = null;
+    updateDocumentTitle();
   }
 
   function commitStudySession(partial = false) {
@@ -3134,7 +3534,13 @@
     if (!study || !stage) return;
 
     if (study.done) {
-      const acc = study.reviewed > 0 ? Math.round((study.correct / study.reviewed) * 100) : 100;
+      const summary = summarizeStudySession({
+        reviewed: study.reviewed,
+        correct: study.correct,
+        elapsedSec: study.elapsedSec,
+        mode: study.mode
+      });
+      const acc = study.reviewed > 0 ? summary.accuracy : 100;
       const missedList = [...study.missedKeys]
         .map((k) => {
           const [setId, cardId] = k.split('::');
@@ -3142,6 +3548,9 @@
         })
         .filter((it) => getStudyCard(it));
       const streak = computeStreak(state.activityLog);
+      const goal = state.profile.dailyGoalMinutes || 20;
+      const todayMinutes = state.activityLog[localDateKey()]?.minutes || 0;
+      const goalPct = Math.min(100, Math.round((todayMinutes / goal) * 100));
 
       stage.innerHTML = `
         <div class="study-header">
@@ -3151,17 +3560,22 @@
         </div>
         <div class="study-body">
           <div class="session-done">
-            <div class="session-done-badge">${icon('check', 30)}</div>
+            <div class="session-done-badge ${summary.tone === 'high' ? 'tone-high' : ''}">${icon(summary.accuracy >= 85 && study.reviewed ? 'award' : 'check', 30)}</div>
             <div class="modal-kicker">LERNEINHEIT ABGESCHLOSSEN</div>
-            <h2>${acc >= 85 ? 'Richtig stark!' : acc >= 60 ? 'Gut gemacht!' : 'Dranbleiben lohnt sich!'}</h2>
+            <h2>${esc(summary.headline)}</h2>
             <p>${study.mode === 'match'
               ? `Alle Paare in ${study.match?.attempts || 0} Versuchen zugeordnet.`
               : `Du hast ${study.reviewed} ${study.reviewed === 1 ? 'Karte' : 'Karten'} aktiv wiederholt – deine Serie liegt bei ${streak.current} ${streak.current === 1 ? 'Tag' : 'Tagen'}.`
             }</p>
             <div class="done-metrics">
-              <div class="done-metric"><b>${study.finalMinutes || 1} min</b><small>Lernzeit</small></div>
+              <div class="done-metric"><b>${summary.minutes} min</b><small>Lernzeit</small></div>
               <div class="done-metric"><b>${acc}%</b><small>Trefferquote</small></div>
               <div class="done-metric"><b>${streak.current} T.</b><small>Streak</small></div>
+            </div>
+            <div class="done-goal">
+              <div class="done-goal-head"><span>Tagesziel</span><b>${todayMinutes} / ${goal} min</b></div>
+              <div class="progress-track"><div class="progress-fill ${todayMinutes >= goal ? 'complete' : ''}" style="width:${goalPct}%"></div></div>
+              <small>${todayMinutes >= goal ? 'Tagesziel erreicht – fantastisch!' : summary.message}</small>
             </div>
             <div class="done-actions">
               ${missedList.length ? `<button type="button" class="button secondary-button" id="study-retry-missed">Schwierige üben (${missedList.length})</button>` : ''}
@@ -3518,12 +3932,18 @@
     if (study.mode === 'cards') {
       const scene = $('#flashcard-scene');
       scene?.addEventListener('click', (e) => {
+        // <button> clicks are handled by their own listeners – this prevents double flips.
         if (e.target.closest('button')) return;
         flipCurrentCard();
       });
-      $('#study-flip-btn')?.addEventListener('click', flipCurrentCard);
+      $('#study-flip-btn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        flipCurrentCard();
+      });
       $$('[data-rate]').forEach((b) => b.addEventListener('click', () => rateFlashcard(b.dataset.rate)));
     } else if (study.mode === 'quiz') {
+      const firstOpt = $('[data-quiz-choice]');
+      if (firstOpt) firstOpt.focus({ preventScroll: true });
       $$('[data-quiz-choice]').forEach((b) => b.addEventListener('click', () => submitQuizChoice(Number(b.dataset.quizChoice))));
       $('#study-next-btn')?.addEventListener('click', advanceStudy);
     } else if (study.mode === 'write') {
@@ -3793,34 +4213,38 @@
     // Actions
     const actions = [
       { group: 'Aktionen', icon: 'plus', title: 'Neues Lernset erstellen', sub: 'Aus Text, manuell oder CSV', run: () => openCreateSetModal() },
-      { group: 'Aktionen', icon: 'zap', title: 'Schnellwiederholung starten', sub: 'Gemischte fällige Karten', run: () => startMixedQuickReview('cards') },
-      { group: 'Aktionen', icon: resolvedTheme() === 'dark' ? 'sun' : 'moon', title: 'Erscheinungsbild wechseln', sub: 'Zwischen Hell und Dunkel umschalten', run: toggleThemeQuick },
+      { group: 'Aktionen', icon: 'zap', title: 'Schnellwiederholung starten', sub: 'Gemischte fällige Karten (10 Karten)', run: () => startMixedQuickReview('cards') },
+      { group: 'Aktionen', icon: 'flag', title: 'Schwierige Karten üben', sub: 'Markierte und oft vergessene Karten', run: () => startWeakCardsReview() },
+      { group: 'Aktionen', icon: resolvedTheme() === 'dark' ? 'sun' : 'moon', title: 'Erscheinungsbild wechseln', sub: `${themeCycleLabel(state.profile.theme || 'light')} aktiv`, run: toggleThemeQuick },
+      { group: 'Aktionen', icon: 'calendar', title: 'Aufgabe hinzufügen', sub: 'Neuen Lernblock im Wochenplan anlegen', run: () => openAddTaskModal() },
+      { group: 'Aktionen', icon: 'award', title: 'Prüfung eintragen', sub: 'Countdown und Tagestempo berechnen', run: () => openAddExamModal() },
+      { group: 'Aktionen', icon: 'upload', title: 'Backup importieren', sub: 'JSON-Backup oder einzelnes Lernset laden', run: () => $('#global-backup-input').click() },
+      { group: 'Aktionen', icon: 'download', title: 'Backup exportieren', sub: 'Alle Daten als JSON sichern', run: exportFullBackup },
+      { group: 'Aktionen', icon: 'shield', title: 'Speicher & Privatsphäre', sub: 'Speicherplatz und Datenschutz ansehen', run: openPrivacyModal },
       { group: 'Navigation', icon: 'home', title: 'Übersicht', sub: 'Dashboard öffnen', run: () => goPage('home') },
       { group: 'Navigation', icon: 'layers', title: 'Meine Lernsets', sub: `${state.sets.length} Sets in der Bibliothek`, run: () => goPage('library') },
       { group: 'Navigation', icon: 'calendar', title: 'Lernplan', sub: 'Aufgaben, Vorschau & Prüfungen', run: () => goPage('plan') },
       { group: 'Navigation', icon: 'chart', title: 'Lernfortschritt', sub: 'Statistiken & Heatmap', run: () => goPage('progress') }
     ];
 
-    // Matching sets
-    for (const s of state.sets) {
-      if (!q || `${s.title} ${s.subject} ${s.summary || ''}`.toLocaleLowerCase('de').includes(q)) {
-        const st = computeSetStats(s);
-        items.push({
-          group: 'Lernsets',
-          icon: getSubjectMeta(s.subject).icon,
-          title: s.title,
-          sub: `${s.subject} · ${st.total} Karten · ${st.due} fällig · ${st.progress}%`,
-          run: () => goPage('detail', { setId: s.id })
-        });
-      }
-    }
+    // Shortcuts are shown as a read-only reference section (always available for “?” and empty query)
+    const shortcuts = [
+      { group: 'Tastenkürzel', icon: 'keyboard', title: 'Strg/⌘ + K', sub: 'Schnellsuche & Befehle öffnen' },
+      { group: 'Tastenkürzel', icon: 'keyboard', title: 'Leertaste / Enter', sub: 'Karteikarte umdrehen (Lernmodus)' },
+      { group: 'Tastenkürzel', icon: 'keyboard', title: '1 – 4', sub: 'Karte bewerten bzw. Quiz-Antwort wählen' },
+      { group: 'Tastenkürzel', icon: 'keyboard', title: 'H / S / Z', sub: 'Hinweis · Markieren · Rückgängig' },
+      { group: 'Tastenkürzel', icon: 'keyboard', title: 'Strg + S', sub: 'JSON-Backup exportieren' },
+      { group: 'Tastenkürzel', icon: 'keyboard', title: 'Strg + ⇧ + C', sub: 'Aktuelle Karte in die Zwischenablage kopieren' },
+      { group: 'Tastenkürzel', icon: 'keyboard', title: '/', sub: 'Suche in der Bibliothek fokussieren' },
+      { group: 'Tastenkürzel', icon: 'keyboard', title: 'Esc', sub: 'Dialog, Palette oder Lernmodus schließen' }
+    ];
 
     // Matching individual cards when searching
     if (q.length >= 2) {
       let cardHits = 0;
       for (const s of state.sets) {
         for (const c of s.cards) {
-          if (`${c.q} ${c.a}`.toLocaleLowerCase('de').includes(q)) {
+          if (matchesSearch(query, [c.q, c.a])) {
             items.push({
               group: 'Karten',
               icon: 'fileText',
@@ -3839,13 +4263,41 @@
       }
     }
 
+    // Sets first so they can never be pushed out by many action rows
+    for (const s of state.sets) {
+      if (!q || matchesSearch(query, [s.title, s.subject, s.summary || ''])) {
+        const st = computeSetStats(s);
+        items.push({
+          group: 'Lernsets',
+          icon: getSubjectMeta(s.subject).icon,
+          title: s.title,
+          sub: `${s.subject} · ${st.total} Karten · ${st.due} fällig · ${st.progress}%`,
+          run: () => goPage('detail', { setId: s.id })
+        });
+      }
+    }
+
     for (const a of actions) {
-      if (!q || `${a.title} ${a.sub}`.toLocaleLowerCase('de').includes(q)) {
+      if (!q || matchesSearch(query, [a.title, a.sub])) {
         items.push(a);
       }
     }
 
-    paletteItems = items.slice(0, 14);
+    // Only add reference rows when they match – keeps result lists fast and focused
+    for (const sc of shortcuts) {
+      if (matchesSearch(query, [sc.title, sc.sub])) items.push(sc);
+    }
+
+    // Shortcut/short-read reference rows go last so they never crowd out real results
+    const dedupe = new Map();
+    for (const it of items) {
+      if (!dedupe.has(it.group + '|' + it.title)) dedupe.set(it.group + '|' + it.title, it);
+    }
+    const merged = [...dedupe.values()];
+    const refs = merged.filter((it) => typeof it.run !== 'function');
+    const runnable = merged.filter((it) => typeof it.run === 'function');
+    // Capacities keep the list scrollable but never drop all shortcut hints
+    paletteItems = [...runnable.slice(0, 16), ...refs.slice(0, 8)];
     paletteIndex = Math.min(paletteIndex, Math.max(0, paletteItems.length - 1));
 
     const box = $('#palette-results');
@@ -3859,22 +4311,32 @@
       .map((it, idx) => {
         const heading = it.group !== lastGroup ? `<div class="palette-group-label">${esc(it.group)}</div>` : '';
         lastGroup = it.group;
+        const isRef = typeof it.run !== 'function';
         return `${heading}
-          <button type="button" class="palette-item ${idx === paletteIndex ? 'active' : ''}" data-pal-idx="${idx}" role="option" aria-selected="${idx === paletteIndex}">
+          <button type="button" class="palette-item ${idx === paletteIndex ? 'active' : ''} ${isRef ? 'palette-item-ref' : ''}" data-pal-idx="${idx}" role="option" aria-selected="${idx === paletteIndex}">
             ${icon(it.icon, 16)}
             <span class="palette-item-copy">
               <b>${esc(it.title)}</b>
               <small>${esc(it.sub)}</small>
             </span>
+            ${isRef ? '<kbd class="palette-ref-kbd">Tipp</kbd>' : ''}
           </button>`;
       })
       .join('');
-    box.querySelector('.palette-item.active')?.scrollIntoView({ block: 'nearest' });
+    const activeEl = box.querySelector('.palette-item.active');
+    activeEl?.scrollIntoView({ block: 'nearest' });
+    // Keep the keyboard focus on the input, but expose the active row via aria-activedescendant
+    const inp = $('#palette-input');
+    if (inp && activeEl) {
+      if (!activeEl.id) activeEl.id = `pal-opt-${paletteIndex}`;
+      inp.setAttribute('aria-activedescendant', activeEl.id);
+    }
   }
 
   function runPaletteItem(idx) {
     const it = paletteItems[idx];
     if (!it) return;
+    if (typeof it.run !== 'function') return; // reference rows are informational only
     closePalette();
     it.run();
   }
@@ -3885,6 +4347,7 @@
     renderProfileBadges();
     renderSubjects();
     renderNotificationsBadge();
+    renderFocusTimerUI();
     if (currentPage === 'home') renderHome();
     if (currentPage === 'library') renderLibrary();
     if (currentPage === 'detail') renderDetail();
@@ -3911,6 +4374,15 @@
       // Close notifications popover when clicking outside
       if (!target.closest('.popover-anchor') && !$('#notifications-popover').classList.contains('hidden')) {
         closeNotifications();
+      }
+
+      // Click outside the command palette closes it (the backdrop check alone misses clicks in the page)
+      if (!$('#palette-backdrop').classList.contains('hidden')) {
+        if (!target.closest('#palette')) {
+          closePalette();
+        } else if (!target.closest('[data-pal-idx]')) {
+          return; // clicks inside the palette (input area) are handled by their own listeners
+        }
       }
 
       // Close modal buttons
@@ -4007,6 +4479,9 @@
       // Goal edit
       if (target.closest('#edit-goal-btn')) { openGoalModal(); return; }
 
+      // Shortcut overview opens the command palette
+      if (target.closest('#quick-help')) { openPalette(); return; }
+
       // Library filter tabs
       const filterTab = target.closest('[data-filter]');
       if (filterTab) {
@@ -4089,17 +4564,19 @@
         const fmt = expBtn.dataset.exportSet;
         const base = slugify(s.title);
         if (fmt === 'csv') downloadFile(`${base}.csv`, formatSetAsCSV(s), 'text/csv;charset=utf-8');
+        if (fmt === 'tsv') downloadFile(`${base}-anki.tsv`, formatSetAsTSV(s), 'text/tab-separated-values;charset=utf-8');
         if (fmt === 'md') downloadFile(`${base}.md`, formatSetAsMarkdown(s), 'text/markdown;charset=utf-8');
         if (fmt === 'json') downloadFile(`${base}.json`, JSON.stringify(s, null, 2), 'application/json;charset=utf-8');
-        toast(`Als ${fmt.toUpperCase()} exportiert.`, { type: 'success' });
+        toast(`Als ${fmt === 'tsv' ? 'Anki-TSV' : fmt.toUpperCase()} exportiert.`, { type: 'success' });
         return;
       }
 
       if (target.closest('#duplicate-set-btn') && activeSetId) {
         const orig = getSet(activeSetId);
         if (!orig) return;
+        const clone = (value) => (typeof structuredClone === 'function' ? structuredClone(value) : JSON.parse(JSON.stringify(value)));
         const copy = {
-          ...structuredClone(orig),
+          ...clone(orig),
           id: uid('set'),
           title: `${orig.title} (Kopie)`.slice(0, 80),
           minutes: 0,
@@ -4142,6 +4619,10 @@
           danger: true
         });
         if (!ok) return;
+        const removedSet = s;
+        const removedIndex = state.sets.findIndex((x) => x.id === s.id);
+        const unlinkedTasks = state.tasks.filter((t) => t.setId === s.id).map((t) => t.id);
+        const unlinkedExams = state.exams.filter((ex) => ex.setId === s.id).map((ex) => ex.id);
         state.sets = state.sets.filter((x) => x.id !== s.id);
         state.recent = state.recent.filter((x) => x !== s.id);
         state.tasks.forEach((t) => { if (t.setId === s.id) t.setId = null; });
@@ -4150,7 +4631,16 @@
         save();
         renderAll();
         goPage('library');
-        toast(`„${s.title}“ gelöscht.`);
+        toast(`„${s.title}“ gelöscht.`, {
+          undo: () => {
+            state.sets.splice(clamp(removedIndex, 0, state.sets.length), 0, removedSet);
+            state.tasks.forEach((t) => { if (unlinkedTasks.includes(t.id)) t.setId = removedSet.id; });
+            state.exams.forEach((ex) => { if (unlinkedExams.includes(ex.id)) ex.setId = removedSet.id; });
+            save();
+            renderAll();
+            toast('Lernset wiederhergestellt.', { type: 'success' });
+          }
+        });
         return;
       }
 
@@ -4210,7 +4700,7 @@
           renderPlan();
           toast('Aufgabe entfernt.', {
             undo: () => {
-              state.tasks.splice(idx, 0, removed);
+              state.tasks.splice(clamp(idx, 0, state.tasks.length), 0, removed);
               save();
               renderAll();
             }
@@ -4326,6 +4816,39 @@
         return;
       }
 
+      // Cmd/Ctrl + S exports a backup instead of opening "save website"
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        exportFullBackup();
+        return;
+      }
+
+      // Cmd/Ctrl + Shift + C copies the current card to the clipboard
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'c' && studyOpen && study && study.mode === 'cards') {
+        const pair = getStudyCard(study.queue[study.index]);
+        if (pair) {
+          e.preventDefault();
+          copyText(`${pair.card.q}\n\n${pair.card.a}`, 'Karte kopiert.');
+        }
+        return;
+      }
+
+      // Cmd/Ctrl + Enter submits any open form or study input
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+        if (modalOpen && $('#modal form')) {
+          e.preventDefault();
+          const form = $('#modal form');
+          if (form.requestSubmit) form.requestSubmit();
+          else form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+          return;
+        }
+        if (studyOpen && study && !study.done) {
+          e.preventDefault();
+          advanceStudy();
+          return;
+        }
+      }
+
       if (paletteOpen) {
         if (e.key === 'Escape') { e.preventDefault(); closePalette(); return; }
         if (e.key === 'ArrowDown' && paletteItems.length) {
@@ -4349,6 +4872,16 @@
       }
 
       if (modalOpen) {
+        // Submitting a form with Ctrl/Cmd+Enter should work in every dialog
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+          const form = $('#modal form');
+          const submitBtn = form?.querySelector('[formaction], [type="submit"]');
+          if (submitBtn) {
+            e.preventDefault();
+            submitBtn.click();
+            return;
+          }
+        }
         if (e.key === 'Escape') { e.preventDefault(); closeModal(); return; }
         if (e.key === 'Tab') {
           const focusable = $$(
@@ -4366,7 +4899,20 @@
 
       if (studyOpen && study) {
         if (e.key === 'Escape') { e.preventDefault(); exitStudy(); return; }
-        const inField = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
+        if (e.key === 'Tab') {
+          const focusable = $$(
+            '#study-overlay button:not([disabled]), #study-overlay input:not([disabled]), #study-overlay textarea:not([disabled]), #study-overlay [tabindex]:not([tabindex="-1"])'
+          ).filter((el) => el.offsetParent !== null);
+          if (focusable.length) {
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
+            if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+            else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+          }
+        }
+        const inField =
+          /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '') ||
+          Boolean(document.activeElement?.isContentEditable);
         if (study.done) return;
 
         if (study.mode === 'cards' && !inField) {
@@ -4375,11 +4921,36 @@
             flipCurrentCard();
             return;
           }
+          if (e.key.toLowerCase() === 'h') {
+            const pair = getStudyCard(study.queue[study.index]);
+            if (pair?.card.hint) {
+              e.preventDefault();
+              study.showHint = !study.showHint;
+              renderStudyStage();
+            }
+            return;
+          }
+          if (e.key.toLowerCase() === 's') {
+            const pair = getStudyCard(study.queue[study.index]);
+            if (pair) {
+              e.preventDefault();
+              pair.card.starred = !pair.card.starred;
+              save();
+              renderStudyStage();
+            }
+            return;
+          }
           if (study.flipped && ['1', '2', '3', '4'].includes(e.key)) {
             e.preventDefault();
             rateFlashcard({ 1: 'again', 2: 'hard', 3: 'good', 4: 'easy' }[e.key]);
             return;
           }
+          if (e.key.toLowerCase() === 'z' && study.undoStack.length) {
+            e.preventDefault();
+            undoLastFlashcardRating();
+            return;
+          }
+        } else if (study.mode === 'quiz' && !inField) {
           if (e.key.toLowerCase() === 'h') {
             study.showHint = !study.showHint;
             renderStudyStage();
@@ -4390,12 +4961,6 @@
             if (pair) { pair.card.starred = !pair.card.starred; save(); renderStudyStage(); }
             return;
           }
-          if (e.key.toLowerCase() === 'z' && study.undoStack.length) {
-            e.preventDefault();
-            undoLastFlashcardRating();
-            return;
-          }
-        } else if (study.mode === 'quiz' && !inField) {
           if (!study.answered && ['1', '2', '3', '4'].includes(e.key)) {
             const idx = Number(e.key) - 1;
             if (study.quizData && idx < study.quizData.options.length) {
@@ -4421,6 +4986,21 @@
       if (e.key === 'Escape') {
         closeNotifications();
         setMobileSidebar(false);
+        if (!$('#palette-backdrop').classList.contains('hidden')) closePalette();
+        return;
+      }
+
+      // "?" opens the command palette with all shortcuts & actions
+      if (e.key === '?' && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) {
+        e.preventDefault();
+        openPalette();
+        return;
+      }
+
+      // "/" jumps into the library search on the library page
+      if (e.key === '/' && currentPage === 'library' && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) {
+        e.preventDefault();
+        $('#library-search')?.focus();
         return;
       }
 
@@ -4437,9 +5017,32 @@
 
   // ---- Boot ----
 
+  // Surface unexpected runtime errors instead of failing silently; debounced to avoid toast floods
+  let lastRuntimeErrorAt = 0;
+  window.addEventListener('error', (event) => {
+    const now = Date.now();
+    if (now - lastRuntimeErrorAt < 8000) return;
+    lastRuntimeErrorAt = now;
+    console.error('OpenStudy runtime error:', event.error || event.message);
+    toast('Etwas ist schiefgelaufen. Deine Daten sind gespeichert – lade die Seite neu, falls die Ansicht hakt.', {
+      type: 'error',
+      duration: 6000
+    });
+  });
+
   hydrateIcons();
+  restoreFocusTimer();
   applyTheme();
   renderAll();
   updateBreadcrumbs();
   bindEvents();
+
+  if (storageBlocked) {
+    toast('Lokaler Speicher ist blockiert – Änderungen bleiben nur bis zum Neuladen erhalten.', {
+      type: 'error',
+      duration: 7000
+    });
+  } else if (state.profile.reminders !== false) {
+    showDailyReminder();
+  }
 })();
