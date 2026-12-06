@@ -113,6 +113,26 @@ Alle Inhalte und Lernstände liegen ausschließlich im `localStorage` des Browse
 - `src/starter-data.js` – Beispiel-Lernsets, Lernimpulse und Beispielmaterial
 - `serve.js` – optionaler, abhängigkeitsfreier lokaler Webserver
 - `tests/` – Unit-Tests (`node:test`, ohne externe Abhängigkeiten) inklusive optionalem DOM-Integrationstest
+- `screenshots/` – zwölf echte Browseraufnahmen (1440 × 940, dunkles Design und 414 px Mobilansicht), erzeugt mit einem lokalen Chromium; `screenshots/index.json` listet Dateien und Größen
+
+## Eindruck der Oberfläche
+
+| Ansicht | Datei |
+| --- | --- |
+| Heute (hell) | `screenshots/01-heute.png` |
+| Bibliothek | `screenshots/02-bibliothek.png` |
+| Lernset-Detail | `screenshots/03-lernset-detail.png` |
+| Lernmodus – Karteikarte | `screenshots/04-lernmodus-karteikarte.png` |
+| Lernmodus – Quiz | `screenshots/05-lernmodus-quiz.png` |
+| Planer | `screenshots/06-planer.png` |
+| Statistik | `screenshots/07-statistik.png` |
+| Befehlspalette | `screenshots/08-befehlspalette.png` |
+| Fokus-Timer | `screenshots/09-fokus-timer.png` |
+| Heute (dunkel) | `screenshots/10-heute-dunkel.png` |
+| Mobil – Heute | `screenshots/11-mobil-heute.png` |
+| Mobil – Bibliothek | `screenshots/12-mobil-bibliothek.png` |
+
+Die Aufnahmen entstehen aus dem echten Zustand der App (Beispieldaten, keine Mockups); lokal genügt `node serve.js` und ein Aufruf der Seite im Browser.
 
 ## Tests ausführen
 
