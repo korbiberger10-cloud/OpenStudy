@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f8fc">
+  <meta name="description" content="OpenStudy – dein persönlicher, kostenloser Lernraum für Zusammenfassungen, Karteikarten und Quizze.">
+  <title>OpenStudy — Dein Lernraum</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="#home" aria-label="OpenStudy Startseite">
+        <span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5.5 8.2c4.2-1.7 8-.9 10.5 1.1 2.5-2 6.3-2.8 10.5-1.1v15.6c-4.2-1.7-8-.9-10.5 1.1-2.5-2-6.3-2.8-10.5-1.1V8.2Z"/><path d="M16 9.4v15"/></svg></span>
+        <span>open<span class="brand-light">study</span></span>
+      </a>
+      <div class="workspace-label">DEIN LERNRAUM</div>
+      <nav class="primary-nav" aria-label="Hauptnavigation">
+        <button class="nav-item active" data-page="home"><span class="nav-icon">⌂</span><span>Übersicht</span></button>
+        <button class="nav-item" data-page="library"><span class="nav-icon">▤</span><span>Meine Lernsets</span><span class="nav-count" id="set-count">3</span></button>
+        <button class="nav-item" data-page="progress"><span class="nav-icon">◷</span><span>Lernfortschritt</span></button>
+      </nav>
+      <div class="sidebar-section-head"><span>DEINE FÄCHER</span><button class="tiny-plus" id="add-subject" aria-label="Fach hinzufügen">+</button></div>
+      <div class="subject-list" id="subject-list">
+        <button class="subject-item" data-subject="Biologie"><i class="subject-dot mint"></i>Biologie<span>8</span></button>
+        <button class="subject-item" data-subject="Geschichte"><i class="subject-dot peach"></i>Geschichte<span>6</span></button>
+        <button class="subject-item" data-subject="Englisch"><i class="subject-dot lilac"></i>Englisch<span>5</span></button>
+      </div>
+      <div class="sidebar-spacer"></div>
+      <div class="sidebar-tip"><div class="tip-spark">✳</div><strong>Deine Daten bleiben bei dir.</strong><p>Deine Lernmaterialien werden nur auf diesem Gerät gespeichert.</p><button id="privacy-info">Mehr erfahren <span>→</span></button></div>
+      <button class="profile-row" id="profile-button"><span class="avatar">L</span><span class="profile-copy"><b>Lernender</b><small>Kostenloser Account</small></span><span class="profile-more">···</span></button>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <button class="icon-button mobile-menu" id="mobile-menu" aria-label="Menü öffnen">☰</button>
+        <div class="breadcrumbs"><span>Mein Lernraum</span><span class="crumb-slash">/</span><b id="breadcrumb-current">Übersicht</b></div>
+        <div class="top-actions"><label class="search-box"><span>⌕</span><input id="global-search" type="search" placeholder="Lernsets suchen …" aria-label="Lernsets suchen"><kbd>⌘ K</kbd></label><button class="icon-button bell-button" id="notification-button" aria-label="Mitteilungen">♧<i></i></button><button class="top-avatar" aria-label="Profil">L</button></div>
+      </header>
+
+      <section class="page active-page" id="page-home">
+        <div class="welcome-row"><div><div class="eyebrow"><span class="live-dot"></span> <span id="date-label">DEIN LERNRAUM</span></div><h1>Hallo, schön dich zu sehen <span class="wave">✦</span></h1><p class="page-subtitle">Ein kleiner Schritt heute bringt dich deinem Ziel näher.</p></div><button class="button primary-button" id="new-set"><span class="button-plus">+</span> Lernset erstellen</button></div>
+        <div class="dashboard-grid">
+          <div class="main-column">
+            <article class="hero-card">
+              <div class="hero-content"><span class="hero-label"><span>✦</span> DEIN LERNMOMENT</span><h2>Wissen wächst,<br>Schritt für Schritt.</h2><p>Mach aus deinen Notizen einen Lernplan, der wirklich zu dir passt.</p><button class="button hero-button" id="hero-upload">Material hinzufügen <span>↗</span></button><div class="hero-meta"><span class="mini-avatars"><i>✦</i><i>✓</i><i>+</i></span><span>Dein persönlicher Lernraum</span></div></div>
+              <div class="hero-art" aria-hidden="true"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="art-sun"></div><div class="art-book"><div class="book-page"></div><div class="book-page second"></div><span>✧</span></div><div class="art-star star-a">✦</div><div class="art-star star-b">✳</div><div class="art-star star-c">·</div><div class="art-leaf">⌁</div><div class="art-caption">LERNEN MIT LEICHTIGKEIT</div></div>
+            </article>
+
+            <div class="section-heading"><div><h2>Weiterlernen</h2><p>Genau dort weitermachen, wo du aufgehört hast.</p></div><button class="text-link" data-go="library">Alle Lernsets <span>→</span></button></div>
+            <div class="set-grid" id="continue-sets"></div>
+
+            <div class="section-heading today-heading"><div><h2>Dein Lernplan</h2><p>Heute reichen schon 20 gute Minuten.</p></div><button class="text-link" id="edit-plan">Plan ansehen <span>→</span></button></div>
+            <article class="plan-card"><div class="plan-date"><span id="plan-weekday">DI</span><b id="plan-daynum">06</b><small id="plan-month">DEZ</small></div><div class="plan-timeline"><i></i></div><div class="plan-detail"><div class="plan-topline"><span class="plan-subject">BIOLOGIE</span><span class="plan-time">10 MIN</span></div><h3>Zellbiologie wiederholen</h3><p>8 Karteikarten · zuletzt vor 2 Tagen</p></div><button class="round-arrow" data-study="biology">↗</button><div class="plan-separator"></div><div class="plan-next"><span class="next-icon">◷</span><div><b>Danach: Englisch</b><small>Vokabeln auffrischen · 10 min</small></div></div></article>
+          </div>
+          <aside class="right-column">
+            <article class="goal-card"><div class="card-heading"><div><span class="small-overline">DEIN ZIEL</span><h3>Täglich dranbleiben</h3></div><button class="more-button" aria-label="Mehr Optionen">···</button></div><div class="goal-progress"><div class="progress-ring" id="progress-ring"><div><b id="goal-minutes">0</b><small>/ 20 min</small></div></div><div class="goal-copy"><b id="goal-status">Du schaffst das!</b><p>Ein bisschen lernen zählt. Fang einfach an.</p></div></div><div class="goal-divider"></div><div class="streak-row"><span class="streak-icon">♨</span><div><b id="streak-count">2 Tage in Folge</b><small>Der Anfang ist gemacht!</small></div><span class="streak-dots"><i class="done"></i><i class="done"></i><i></i><i></i><i></i><i></i><i></i></span></div></article>
+            <article class="quick-card"><div class="quick-top"><div><span class="small-overline">KURZ & KNACKIG</span><h3>5 Minuten übrig?</h3></div><span class="quick-icon">✳</span></div><p>Ein paar Karten zwischendurch helfen, dein Wissen langfristig zu behalten.</p><button class="button outline-button" id="quick-review">Schnell wiederholen <span>→</span></button><div class="quick-footer"><span class="dot-legend"><i></i> Fällige Karten</span><b id="due-card-count">8 Karten bereit</b></div></article>
+            <div class="quote-card"><span>“</span><p>Der beste Zeitpunkt, anzufangen, ist genau jetzt.</p><small>DEIN LERNRAUM · DEIN TEMPO</small><div class="quote-decoration">✧</div></div>
+          </aside>
+        </div>
+      </section>
+
+      <section class="page" id="page-library">
+        <div class="page-title-row"><div><div class="eyebrow">DEINE MATERIALIEN</div><h1>Meine Lernsets</h1><p class="page-subtitle">Alles, was du zum Lernen brauchst – an einem Ort.</p></div><button class="button primary-button" id="library-new"><span class="button-plus">+</span> Neues Lernset</button></div>
+        <div class="library-toolbar"><div class="filter-tabs"><button class="filter-tab selected" data-filter="Alle">Alle <span id="all-count">3</span></button><button class="filter-tab" data-filter="Zuletzt gelernt">Zuletzt gelernt</button><button class="filter-tab" data-filter="Favoriten">Favoriten</button></div><label class="sort-select">↕ <select id="sort-select" aria-label="Sortieren"><option value="recent">Zuletzt verwendet</option><option value="name">Name A–Z</option><option value="progress">Lernfortschritt</option></select></label></div>
+        <div class="library-grid" id="library-grid"></div>
+        <div class="empty-state hidden" id="empty-library"><div>▤</div><h3>Noch keine Lernsets gefunden</h3><p>Erstelle dein erstes Set oder passe deine Suche an.</p><button class="button primary-button" id="empty-create">Lernset erstellen</button></div>
+      </section>
+
+      <section class="page" id="page-progress">
+        <div class="page-title-row"><div><div class="eyebrow">DEINE ENTWICKLUNG</div><h1>Du machst Fortschritte.</h1><p class="page-subtitle">Jede Lerneinheit bringt dich ein Stück weiter.</p></div><div class="period-select">Diese Woche <span>⌄</span></div></div>
+        <div class="stat-grid"><article class="stat-card"><span class="stat-icon indigo-icon">◷</span><span class="stat-label">LERNZEIT DIESE WOCHE</span><b id="weekly-time">0 <small>min</small></b><p><span class="positive">↑ Weiter so</span> – jeder Moment zählt</p></article><article class="stat-card"><span class="stat-icon peach-icon">▤</span><span class="stat-label">WIEDERHOLTE KARTEN</span><b id="weekly-cards">0</b><p>Karten festigen dein Wissen</p></article><article class="stat-card"><span class="stat-icon mint-icon">✦</span><span class="stat-label">LERNSTREAK</span><b id="progress-streak">2 <small>Tage</small></b><p>Du bist auf einem guten Weg</p></article></div>
+        <div class="progress-layout"><article class="chart-card"><div class="chart-heading"><div><h2>Deine Lernzeit</h2><p>Aktivität der letzten 7 Tage</p></div><span class="chart-total" id="chart-total">0 min gesamt</span></div><div class="chart" id="weekly-chart"><div class="chart-y-labels"><span>60</span><span>40</span><span>20</span><span>0</span></div><div class="chart-bars"></div></div></article><article class="mastery-card"><div class="chart-heading"><div><h2>Dein Wissen</h2><p>Nach Wiederholungsstand</p></div><span class="more-button">···</span></div><div class="mastery-body"><div class="donut"><div><b id="mastered-pct">0%</b><small>gemeistert</small></div></div><div class="mastery-legend"><div><i class="legend-mastered"></i><span>Gemeistert</span><b id="mastered-count">0</b></div><div><i class="legend-learning"></i><span>Am Lernen</span><b id="learning-count">0</b></div><div><i class="legend-new"></i><span>Noch offen</span><b id="new-count">0</b></div></div></div></article></div>
+        <article class="encouragement"><span>✦</span><div><b>Es geht nicht darum, perfekt zu sein.</b><p>Es geht darum, immer wiederzukommen. Dein nächster Lernmoment wartet schon auf dich.</p></div><button class="button primary-button" data-go="home">Weiterlernen →</button></article>
+      </section>
+    </main>
+  </div>
+
+  <div class="modal-backdrop hidden" id="modal-backdrop" role="presentation"><section class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><button class="modal-close" id="modal-close" aria-label="Schließen">×</button><div id="modal-content"></div></section></div>
+  <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
+  <script src="app.js"></script>
+</body>
+</html>
