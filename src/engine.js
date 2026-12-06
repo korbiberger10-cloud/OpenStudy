@@ -83,8 +83,10 @@
     if (Number.isNaN(d.getTime())) return 'Neu erstellt';
     const diffMs = today.getTime() - d.getTime();
     if (diffMs >= 0 && diffMs < 120000) return 'Gerade eben';
+    if (diffMs < 0 && Math.abs(diffMs) < 120000) return 'Gerade eben';
     const days = diffDays(localDateKey(d), localDateKey(today));
-    if (days <= 0) return 'Heute';
+    if (days < 0) return 'Geplant';
+    if (days === 0) return 'Heute';
     if (days === 1) return 'Gestern';
     if (days < 7) return `Vor ${days} Tagen`;
     if (days < 14) return 'Vor 1 Woche';
@@ -155,6 +157,14 @@
     const n = Number(val);
     if (!Number.isFinite(n)) return fallback;
     return Math.max(min, Math.min(max, Math.round(n)));
+  }
+
+  function clamp(value, min, max) {
+    return Math.max(min, Math.min(max, value));
+  }
+
+  function sanitizeString(value, maxLength = 4000) {
+    return String(value ?? '').trim().slice(0, maxLength);
   }
 
   /**
@@ -340,6 +350,289 @@
     return { current, best, studiedToday: activeDay(todayKey) };
   }
 
+  // ---- Study Queue & Search Helpers ----
+
+  /**
+   * Deterministic, due-first study queue builder used for daily sessions and quick reviews.
+   * Items: { setId, cardId, due, starred, box, lapses, priority? }
+   */
+  function buildStudyQueue(items = [], { limit = 0, mixNew = 0.35 } = {}) {
+    const list = Array.isArray(items) ? items.slice() : [];
+    list.sort((a, b) => {
+      const dueA = a.due ? 1 : 0;
+      const dueB = b.due ? 1 : 0;
+      if (dueA !== dueB) return dueB - dueA;
+      const starA = a.starred ? 1 : 0;
+      const starB = b.starred ? 1 : 0;
+      if (starA !== starB) return starB - starA;
+      const boxA = Number(a.box) || 0;
+      const boxB = Number(b.box) || 0;
+      if (boxA !== boxB) return boxA - boxB;
+      return (Number(b.lapses) || 0) - (Number(a.lapses) || 0);
+    });
+    const max = limit > 0 ? Math.min(limit, list.length) : list.length;
+    const picked = list.slice(0, max);
+    if (max >= 4 && mixNew > 0) {
+      // Keep due cards first, then slot a few fresh cards in between for variety.
+      const fresh = picked.filter((it) => (Number(it.box) || 0) === 0);
+      const rest = picked.filter((it) => (Number(it.box) || 0) > 0);
+      if (fresh.length && rest.length) {
+        const mixed = [];
+        const step = Math.max(2, Math.round(1 / Math.max(0.05, mixNew)));
+        let fi = 0;
+        rest.forEach((it, idx) => {
+          mixed.push(it);
+          if (idx % step === step - 1 && fi < fresh.length) mixed.push(fresh[fi++]);
+        });
+        while (fi < fresh.length) mixed.push(fresh[fi++]);
+        return mixed;
+      }
+    }
+    return picked;
+  }
+
+  function normalizeForSearch(value) {
+    return String(value || '')
+      .toLocaleLowerCase('de')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/ß/g, 'ss')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  /** Matches all whitespace-separated terms (AND semantics), ignoring casing and umlaut accents. */
+  function matchesSearch(term, haystacks) {
+    const needle = normalizeForSearch(term);
+    if (!needle) return true;
+    const hay = normalizeForSearch(Array.isArray(haystacks) ? haystacks.join(' ') : haystacks);
+    if (!hay) return false;
+    return needle.split(' ').every((part) => hay.includes(part));
+  }
+
+  function setHaystack(set) {
+    return [
+      set?.title,
+      set?.subject,
+      set?.summary || '',
+      ...(Array.isArray(set?.keywords) ? set.keywords : []),
+      ...(Array.isArray(set?.cards) ? set.cards.flatMap((c) => [c.q, c.a, c.hint || '']) : [])
+    ];
+  }
+
+  function sortSets(sets = [], sortKey = 'recent', { recent = [], todayKey = localDateKey() } = {}) {
+    const list = Array.isArray(sets) ? sets.slice() : [];
+    const recentIndex = (id) => {
+      const idx = recent.indexOf(id);
+      return idx < 0 ? 999 : idx;
+    };
+    const statsCache = new Map();
+    const stats = (set) => {
+      if (!statsCache.has(set.id)) statsCache.set(set.id, computeSetStats(set, todayKey));
+      return statsCache.get(set.id);
+    };
+    switch (sortKey) {
+      case 'name':
+        return list.sort((a, b) => String(a.title).localeCompare(String(b.title), 'de'));
+      case 'due':
+        return list.sort((a, b) => stats(b).due - stats(a).due);
+      case 'progress-desc':
+        return list.sort((a, b) => stats(b).progress - stats(a).progress);
+      case 'progress-asc':
+        return list.sort((a, b) => stats(a).progress - stats(b).progress);
+      case 'cards':
+        return list.sort((a, b) => (b.cards?.length || 0) - (a.cards?.length || 0));
+      case 'created':
+        return list.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      case 'title':
+        return list.sort((a, b) => String(a.title).localeCompare(String(b.title), 'de'));
+      default:
+        return list.sort((a, b) => recentIndex(a.id) - recentIndex(b.id));
+    }
+  }
+
+  // ---- Study Session Summary ----
+
+  /**
+   * Computes human-friendly end-of-session metrics and a german feedback message.
+   * session: { reviewed, correct, elapsedSec, mode }
+   */
+  function summarizeStudySession(session = {}) {
+    const reviewed = Math.max(0, Number(session.reviewed) || 0);
+    const correct = clamp(Number(session.correct) || 0, 0, reviewed);
+    const elapsedSec = Math.max(0, Number(session.elapsedSec) || 0);
+    const minutes = elapsedSec > 0 ? Math.max(1, Math.round(elapsedSec / 60)) : 1;
+    const accuracy = reviewed > 0 ? Math.round((correct / reviewed) * 100) : 0;
+    const cardsPerMinute = elapsedSec >= 30 ? Number((reviewed / (elapsedSec / 60)).toFixed(1)) : 0;
+    let tone = 'low';
+    let headline = 'Dranbleiben lohnt sich!';
+    let message = 'Fehler sind Lernsignale: Wiederhole die schwierigen Karten bald noch einmal.';
+    if (reviewed === 0) {
+      tone = 'empty';
+      headline = 'Keine Karten geprüft';
+      message = 'Starte eine neue Runde, sobald du bereit bist.';
+    } else if (accuracy >= 85) {
+      tone = 'high';
+      headline = 'Richtig stark!';
+      message = 'Du hast die Inhalte sicher abgerufen. Plane die nächste Wiederholung entspannt ein.';
+    } else if (accuracy >= 60) {
+      tone = 'medium';
+      headline = 'Gut gemacht!';
+      message = 'Dein Grundwissen sitzt. Ein zweiter Durchgang heute festigt die unsicheren Karten.';
+    }
+    return { reviewed, correct, minutes, accuracy, cardsPerMinute, tone, headline, message };
+  }
+
+  /** Aggregates the activity log into period statistics (used by the progress page). */
+  function summarizeActivity(activityLog = {}, dayKeys = [], { dailyGoalMinutes = 20, totals = null } = {}) {
+    const keys = Array.isArray(dayKeys) ? dayKeys : [];
+    const goal = Math.max(1, Number(dailyGoalMinutes) || 20);
+    let minutes = 0;
+    let cards = 0;
+    let correct = 0;
+    let goalDays = 0;
+    let activeDays = 0;
+    let bestDay = { key: null, minutes: 0 };
+    for (const k of keys) {
+      const entry = activityLog[k];
+      if (!entry) continue;
+      const m = Math.max(0, Number(entry.minutes) || 0);
+      const c = Math.max(0, Number(entry.cards) || 0);
+      minutes += m;
+      cards += c;
+      correct += Math.max(0, Number(entry.correct) || 0);
+      if (m >= goal) goalDays += 1;
+      if (m > 0 || c > 0) activeDays += 1;
+      if (m > bestDay.minutes) bestDay = { key: k, minutes: m };
+    }
+    if (!keys.length && totals) {
+      minutes = Math.max(0, Number(totals.minutes) || 0);
+      cards = Math.max(0, Number(totals.cards) || 0);
+      correct = Math.max(0, Number(totals.correct) || 0);
+    }
+    const accuracy = cards > 0 ? Math.round((Math.min(correct, cards) / cards) * 100) : null;
+    const avgMinutes = activeDays > 0 ? Number((minutes / activeDays).toFixed(1)) : 0;
+    return { minutes, cards, correct, accuracy, goalDays, activeDays, bestDay, avgMinutes };
+  }
+
+  // ---- Learning Plan ----
+
+  /**
+   * Builds an interleaved, time-boxed study plan for today from due sets.
+   * sets: [{ id, title, subject, due }]
+   * Returns { blocks: [{ setId, title, subject, minutes, cards, mode }], totalMinutes, totalCards }
+   */
+  function buildLearningPlan(sets = [], { dailyGoalMinutes = 20, maxBlocks = 4 } = {}) {
+    const goal = clampInt(dailyGoalMinutes, 5, 180, 20);
+    const candidates = (Array.isArray(sets) ? sets : [])
+      .filter((s) => s && (Number(s.due) || 0) > 0)
+      .sort((a, b) => (Number(b.due) || 0) - (Number(a.due) || 0));
+
+    const cap = clampInt(maxBlocks, 1, 10, 4);
+    const blocks = [];
+    let remaining = goal;
+    const minBlock = Math.min(5, Math.max(2, Math.round(goal / 6)));
+
+    for (let i = 0; i < candidates.length && blocks.length < cap; i++) {
+      const set = candidates[i];
+      const due = Number(set.due) || 0;
+      const slotsLeft = Math.max(1, cap - blocks.length);
+      // Prefer 5/10/15-minute blocks (Pomodoro-friendly) over arbitrary values
+      let minutes = Math.round((remaining / slotsLeft) / 5) * 5;
+      if (minutes < 5) minutes = 5;
+      minutes = clamp(minutes, minBlock, Math.min(30, Math.max(minBlock, remaining + 5)));
+      const spent = blocks.reduce((sum, b) => sum + b.minutes, 0);
+      if (blocks.length && spent + minutes > goal + 5) {
+        minutes = Math.max(minBlock, goal - spent);
+      }
+      if (minutes <= 0) break;
+      blocks.push({
+        setId: set.id,
+        title: set.title || 'Lernset',
+        subject: set.subject || 'Allgemein',
+        minutes,
+        // estimate ~30 seconds per active recall + ~50 % buffer for thinking/typing
+        cards: Math.min(due, Math.max(3, Math.round((minutes * 60) / 45))),
+        mode: blocks.length % 2 === 0 ? 'cards' : 'quiz'
+      });
+      remaining -= minutes;
+      if (remaining < minBlock) break;
+    }
+
+    return {
+      blocks,
+      totalMinutes: blocks.reduce((sum, b) => sum + b.minutes, 0),
+      totalCards: blocks.reduce((sum, b) => sum + b.cards, 0)
+    };
+  }
+
+  // ---- Backup Validation ----
+
+  /**
+   * Safely parses a backup JSON string.
+   * Returns { ok: true, kind: 'backup'|'set', data, setCount, cardCount } or { ok: false, error }
+   */
+  function parseBackupPayload(text) {
+    let parsed;
+    try {
+      parsed = JSON.parse(String(text || ''));
+    } catch {
+      return { ok: false, error: 'Die Datei ist kein gültiges JSON.' };
+    }
+    if (!parsed || typeof parsed !== 'object') {
+      return { ok: false, error: 'Unbekanntes Dateiformat.' };
+    }
+    const candidate = parsed.data && Array.isArray(parsed.data.sets) ? parsed.data : Array.isArray(parsed.sets) ? parsed : null;
+    if (candidate) {
+      const validSets = candidate.sets.filter((s) => s && typeof s === 'object' && s.title);
+      if (!validSets.length) return { ok: false, error: 'Das Backup enthält keine gültigen Lernsets.' };
+      const cardCount = validSets.reduce((sum, s) => sum + (Array.isArray(s.cards) ? s.cards.length : 0), 0);
+      return {
+        ok: true,
+        kind: 'backup',
+        data: candidate,
+        setCount: validSets.length,
+        cardCount,
+        app: typeof parsed.app === 'string' ? parsed.app : 'OpenStudy',
+        exportedAt: parsed.exportedAt || null
+      };
+    }
+    if (parsed.title && Array.isArray(parsed.cards)) {
+      const cards = parsed.cards.filter((c) => c && c.q && c.a);
+      if (!cards.length) return { ok: false, error: 'Das Lernset enthält keine gültigen Karten.' };
+      return { ok: true, kind: 'set', data: parsed, setCount: 1, cardCount: cards.length };
+    }
+    return { ok: false, error: 'Unbekanntes JSON-Format – erwartet wird ein OpenStudy-Backup.' };
+  }
+
+  /** Returns date keys for the last n days (oldest first, today last). */
+  function lastNDays(n, todayKey = localDateKey()) {
+    const count = clampInt(n, 1, 400, 7);
+    return Array.from({ length: count }, (_, i) => addDays(todayKey, -(count - 1 - i)));
+  }
+
+  function formatMinutes(totalMinutes) {
+    const mins = Math.max(0, Math.round(Number(totalMinutes) || 0));
+    if (mins < 60) return `${mins} min`;
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    return m ? `${h} h ${m} min` : `${h} h`;
+  }
+
+  /** Safe localStorage wrapper – browsers can throw (private mode, quota, disabled storage). */
+  function safeStorage(kind = 'localStorage') {
+    try {
+      const store = typeof window !== 'undefined' ? window[kind] : null;
+      if (!store) return null;
+      const probe = '__openstudy_probe__';
+      store.setItem(probe, '1');
+      store.removeItem(probe);
+      return store;
+    } catch {
+      return null;
+    }
+  }
+
   // ---- Quiz Question Builder ----
 
   function shortenForOption(text, maxLen = 135) {
@@ -467,13 +760,47 @@
       .filter((w) => w.length >= 3 && !STOP_WORDS.has(w));
   }
 
+  // Common German spelling variants that should count as the same answer
+  const SPELLING_VARIANTS = [
+    ['ss', 'ß'],
+    ['ae', 'ä'],
+    ['oe', 'ö'],
+    ['ue', 'ü'],
+    ['ph', 'f'],
+    ['th', 't'],
+    ['ck', 'k'],
+    ['y', 'i'],
+    ['z', 'tz']
+  ];
+
+  function spellingFold(text) {
+    let out = String(text || '');
+    for (const [a, b] of SPELLING_VARIANTS) {
+      out = out.split(a).join(b);
+    }
+    return out;
+  }
+
+  function keywordHit(inputWord, targetWord) {
+    if (inputWord === targetWord) return true;
+    // Compare on a spelling-folded basis so "Photosynthese" ≈ "Fotosynthese"
+    const foldA = spellingFold(inputWord);
+    const foldB = spellingFold(targetWord);
+    if (foldA === foldB) return true;
+    if (foldA.length >= 5 && foldB.length >= 5) {
+      if (foldA.startsWith(foldB.slice(0, 5)) || foldB.startsWith(foldA.slice(0, 5))) return true;
+      if (levenshtein(foldA, foldB) <= 1) return true;
+    }
+    return false;
+  }
+
   /**
    * Compares user input against card answer (and optional short correctAnswer).
-   * Returns { status: 'exact' | 'close' | 'wrong', score: 0..1 }
+   * Returns { status: 'exact' | 'close' | 'wrong', score: 0..1, matchedTerms }
    */
   function gradeTypedAnswer(userInput, expectedAnswer, shortAnswer = '') {
     const inputNorm = normalizeText(userInput);
-    if (!inputNorm) return { status: 'wrong', score: 0 };
+    if (!inputNorm) return { status: 'wrong', score: 0, matchedTerms: 0 };
 
     const targets = [expectedAnswer, shortAnswer]
       .map((t) => normalizeText(t))
@@ -485,51 +812,52 @@
       targets.push(firstSentence);
     }
 
+    const inputFold = spellingFold(inputNorm);
     for (const target of targets) {
-      if (inputNorm === target) return { status: 'exact', score: 1 };
-      if (target.length <= 40) {
-        const dist = levenshtein(inputNorm, target);
-        const sim = 1 - dist / Math.max(inputNorm.length, target.length);
-        if (dist <= 1 && target.length >= 4) return { status: 'exact', score: Number(sim.toFixed(2)) };
-        if (sim >= 0.8) return { status: 'close', score: Number(sim.toFixed(2)) };
-      }
+      if (inputNorm === target) return { status: 'exact', score: 1, matchedTerms: 1 };
+      const targetFold = spellingFold(target);
+      if (targetFold.length <= 3) continue;
+      const dist = levenshtein(inputFold, targetFold);
+      const sim = 1 - dist / Math.max(inputFold.length, targetFold.length);
+      if (dist <= 1 && target.length >= 4) return { status: 'exact', score: Number(sim.toFixed(2)), matchedTerms: 1 };
+      if (sim >= 0.82) return { status: 'close', score: Number(sim.toFixed(2)), matchedTerms: 1 };
     }
 
     // Keyword overlap for explanatory sentences
     const inputWords = contentTokens(inputNorm);
-    if (!inputWords.length) return { status: 'wrong', score: 0 };
+    if (!inputWords.length) return { status: 'wrong', score: 0, matchedTerms: 0 };
 
     let bestScore = 0;
+    let bestMatched = 0;
     for (const target of targets) {
       const targetWords = [...new Set(contentTokens(target))];
       if (!targetWords.length) continue;
       let matched = 0;
       for (const tw of targetWords) {
-        const hit = inputWords.some((iw) => {
-          if (iw === tw) return true;
-          if (iw.length >= 5 && tw.length >= 5 && (iw.startsWith(tw.slice(0, 5)) || tw.startsWith(iw.slice(0, 5)))) {
-            return true;
-          }
-          return tw.length >= 5 && levenshtein(iw, tw) <= 1;
-        });
-        if (hit) matched += 1;
+        if (inputWords.some((iw) => keywordHit(iw, tw))) matched += 1;
       }
       const ratio = matched / targetWords.length;
-      if (ratio > bestScore) bestScore = ratio;
+      if (ratio > bestScore) {
+        bestScore = ratio;
+        bestMatched = matched;
+      }
     }
 
     // Short answer contained inside user answer (e.g. "Die Mitochondrien" for "In den Mitochondrien")
     if (shortAnswer) {
       const sn = normalizeText(shortAnswer);
-      if (sn.length >= 4 && (inputNorm.includes(sn) || (inputNorm.length >= 4 && sn.includes(inputNorm)))) {
+      const snFold = spellingFold(sn);
+      if (sn.length >= 4 && (inputNorm.includes(sn) || inputFold.includes(snFold))) {
         bestScore = Math.max(bestScore, 0.9);
+      } else if (sn.length >= 4 && (inputNorm.length >= 4 && sn.includes(inputNorm))) {
+        bestScore = Math.max(bestScore, 0.85);
       }
     }
 
     const score = Number(bestScore.toFixed(2));
-    if (score >= 0.72) return { status: 'exact', score };
-    if (score >= 0.45) return { status: 'close', score };
-    return { status: 'wrong', score };
+    if (score >= 0.72) return { status: 'exact', score, matchedTerms: bestMatched };
+    if (score >= 0.45) return { status: 'close', score, matchedTerms: bestMatched };
+    return { status: 'wrong', score, matchedTerms: bestMatched };
   }
 
   // ---- Smart Local Material Processor (NLP-lite) ----
@@ -769,6 +1097,30 @@
     return { wordCount, readingMinutes, keywords, summary, cards };
   }
 
+  function splitOutsideQuotes(line, delimiter) {
+    const cells = [];
+    let cur = '';
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQuotes && line[i + 1] === '"') {
+          cur += '"';
+          i += 1;
+        } else {
+          inQuotes = !inQuotes;
+        }
+      } else if (ch === delimiter && !inQuotes) {
+        cells.push(cur);
+        cur = '';
+      } else {
+        cur += ch;
+      }
+    }
+    cells.push(cur);
+    return cells;
+  }
+
   /**
    * Parses CSV / semicolon / tab-separated flashcard lists (Quizlet / Anki friendly).
    * Supports optional 3rd column as hint and quoted cells.
@@ -780,19 +1132,32 @@
     if (!lines.length) return [];
 
     let delimiter = forcedDelimiter;
-    if (delimiter === 'auto') {
-      const sample = lines.slice(0, 10);
+    if (delimiter === 'auto' || !delimiter) {
+      // Score each delimiter by how consistently it splits rows into the same number of cells
+      const sample = lines.slice(0, 15);
       const candidates = ['\t', ';', '|', ','];
       let best = ';';
       let bestScore = -1;
       for (const cand of candidates) {
-        const score = sample.filter((l) => l.includes(cand)).length;
+        const cellCounts = sample
+          .map((l) => splitOutsideQuotes(l, cand).length)
+          .filter((c) => c >= 2);
+        if (!cellCounts.length) continue;
+        const avg = cellCounts.reduce((a, b) => a + b, 0) / cellCounts.length;
+        const consistency = cellCounts.filter((c) => c === Math.round(avg)).length / cellCounts.length;
+        const coverage = cellCounts.length / sample.length;
+        const score = consistency * 10 + coverage * 6 + Math.min(avg, 4);
         if (score > bestScore) {
           bestScore = score;
           best = cand;
         }
       }
-      delimiter = bestScore > 0 ? best : ';';
+      // Fall back to the comma when the text looks like prose with commas only
+      if (bestScore <= 0) {
+        const commaRows = sample.filter((l) => l.split(',').length === 2).length;
+        best = commaRows > sample.length / 2 ? ',' : ';';
+      }
+      delimiter = best;
     }
 
     const parseRow = (line) => {
@@ -823,12 +1188,17 @@
     for (let i = 0; i < lines.length; i++) {
       const cols = parseRow(lines[i]);
       if (cols.length < 2) continue;
-      const [q, a, hint = ''] = cols;
+      const [q, a] = cols;
+      let hint = cols[2] || '';
+      // Extra columns from Quizlet/Anki exports are appended to the answer instead of being lost
+      if (cols.length > 3) {
+        hint = hint || cols.slice(3).filter(Boolean).join(' · ');
+      }
       // Skip obvious header line
       if (
         i === 0 &&
-        /^(frage|begriff|term|question|vorderseite|front|vokabel)$/i.test(q) &&
-        /^(antwort|definition|answer|rückseite|back|bedeutung|übersetzung)$/i.test(a)
+        /^(frage|begriff|term|question|vorderseite|front|vokabel|wort)$/i.test(q) &&
+        /^(antwort|definition|answer|rückseite|back|bedeutung|übersetzung|erklärung)$/i.test(a)
       ) {
         continue;
       }
@@ -851,6 +1221,19 @@
     const header = 'Frage;Antwort;Hinweis';
     const rows = (set.cards || []).map((c) => `${csvCell(c.q)};${csvCell(c.a)};${csvCell(c.hint || '')}`);
     return [header, ...rows].join('\n');
+  }
+
+  /** Anki-ready tab separated export (front, back, hint + optional tags). */
+  function formatSetAsTSV(set) {
+    const tags = [set?.subject, ...(Array.isArray(set?.keywords) ? set.keywords : [])]
+      .filter(Boolean)
+      .map((t) => String(t).replace(/\s+/g, '_'))
+      .join(' ');
+    const rows = (set.cards || []).map((c) => {
+      const clean = (v) => String(v ?? '').replace(/\t/g, ' ').replace(/\r?\n/g, '<br>');
+      return `${clean(c.q)}\t${clean(c.a)}\t${clean(c.hint || '')}\t${tags}`;
+    });
+    return rows.join('\n');
   }
 
   function formatSetAsMarkdown(set) {
@@ -927,41 +1310,56 @@
       }
     }
 
+    const usedSetIds = new Set();
+    const usedCardIds = new Set();
     const sets = raw.sets
       .filter((s) => s && typeof s === 'object' && s.title)
       .map((s) => {
-        const subject = String(s.subject || 'Allgemein').trim();
+        const subject = String(s.subject || 'Allgemein').trim().slice(0, 32) || 'Allgemein';
         if (!seenSub.has(subject)) {
           seenSub.add(subject);
           subjects.push({ name: subject, color: mapLegacyColor(s.color), icon: mapLegacyIcon(s.icon, subject) });
         }
         const rawCards = Array.isArray(s.cards) ? s.cards : [];
         const legacyPct = Number(s.progress) || 0;
+
+        // Guard against duplicate ids in imported backups – ids must stay unique.
+        let setId = String(s.id || uid('set'));
+        while (usedSetIds.has(setId)) setId = uid('set');
+        usedSetIds.add(setId);
+
         const cards = rawCards
-          .filter((c) => c && c.q && c.a)
+          .filter((c) => c && typeof c === 'object' && c.q && c.a)
           .map((c, idx) => {
             // Preserve existing v2 SRS fields; approximate gently for v1 cards
+            let card;
             if (typeof c.box === 'number') {
-              return createCard(c);
+              card = createCard(c);
+            } else {
+              const ratio = rawCards.length ? (idx + 1) / rawCards.length : 1;
+              const inferredBox = legacyPct >= 75 && ratio <= 0.7 ? 4 : legacyPct / 100 >= ratio ? 2 : 0;
+              card = createCard({
+                ...c,
+                box: inferredBox,
+                reps: inferredBox > 0 ? inferredBox : 0,
+                interval: inferredBox === 4 ? 14 : inferredBox === 2 ? 3 : 0,
+                dueAt: inferredBox === 4 ? addDays(todayKey, 5) : todayKey
+              });
             }
-            const ratio = rawCards.length ? (idx + 1) / rawCards.length : 1;
-            const inferredBox = legacyPct >= 75 && ratio <= 0.7 ? 4 : legacyPct / 100 >= ratio ? 2 : 0;
-            return createCard({
-              ...c,
-              box: inferredBox,
-              reps: inferredBox > 0 ? inferredBox : 0,
-              interval: inferredBox === 4 ? 14 : inferredBox === 2 ? 3 : 0,
-              dueAt: inferredBox === 4 ? addDays(todayKey, 5) : todayKey
-            });
+            if (usedCardIds.has(card.id)) card = createCard({ ...card, id: uid('card') });
+            usedCardIds.add(card.id);
+            return card;
           });
 
         return {
-          id: String(s.id || uid('set')),
+          id: setId,
           title: String(s.title).trim().slice(0, 80),
           subject,
-          summary: String(s.summary || '').trim(),
-          sourceText: String(s.sourceText || '').trim(),
-          keywords: Array.isArray(s.keywords) ? s.keywords.slice(0, 12) : extractKeywords(`${s.summary || ''} ${cards.map((c) => c.a).join(' ')}`, 6),
+          summary: String(s.summary || '').trim().slice(0, 4000),
+          sourceText: String(s.sourceText || '').trim().slice(0, 60000),
+          keywords: Array.isArray(s.keywords)
+            ? s.keywords.filter((k) => typeof k === 'string' && k.trim()).slice(0, 12).map((k) => k.trim().slice(0, 40))
+            : extractKeywords(`${s.summary || ''} ${cards.map((c) => c.a).join(' ')}`, 6),
           cards,
           minutes: Math.max(0, Number(s.minutes) || 0),
           favorite: Boolean(s.favorite),
@@ -991,15 +1389,47 @@
     }
 
     const sessions = Array.isArray(raw.sessions)
-      ? raw.sessions.slice(0, 60)
+      ? raw.sessions
+          .filter((sess) => sess && typeof sess === 'object')
+          .map((sess) => ({
+            id: String(sess.id || uid('sess')),
+            setId: sess.setId ? String(sess.setId) : null,
+            setTitle: String(sess.setTitle || 'Lerneinheit').slice(0, 90),
+            subject: String(sess.subject || 'Gemischt').slice(0, 40),
+            mode: ['cards', 'quiz', 'write', 'match', 'focus'].includes(sess.mode) ? sess.mode : 'cards',
+            minutes: Math.max(0, Number(sess.minutes) || 0),
+            reviewed: Math.max(0, Number(sess.reviewed) || 0),
+            correct: Math.max(0, Number(sess.correct) || 0),
+            at: sess.at || new Date().toISOString()
+          }))
+          .slice(0, 60)
       : defaults.sessions;
 
     const tasks = Array.isArray(raw.tasks)
-      ? raw.tasks.filter((t) => t && t.title)
+      ? raw.tasks
+          .filter((t) => t && typeof t === 'object' && t.title)
+          .map((t) => ({
+            id: String(t.id || uid('task')),
+            title: String(t.title).slice(0, 90),
+            setId: t.setId ? String(t.setId) : null,
+            subject: String(t.subject || 'Allgemein').slice(0, 40),
+            mode: ['cards', 'quiz', 'write', 'match'].includes(t.mode) ? t.mode : 'cards',
+            minutes: clampInt(t.minutes, 3, 120, 10),
+            done: Boolean(t.done),
+            date: t.date || todayKey
+          }))
       : defaults.tasks;
 
     const exams = Array.isArray(raw.exams)
-      ? raw.exams.filter((e) => e && e.title && e.date)
+      ? raw.exams
+          .filter((e) => e && typeof e === 'object' && e.title && /^\d{4}-\d{2}-\d{2}$/.test(String(e.date || '')))
+          .map((e) => ({
+            id: String(e.id || uid('exam')),
+            title: String(e.title).slice(0, 80),
+            subject: String(e.subject || 'Allgemein').slice(0, 40),
+            setId: e.setId ? String(e.setId) : null,
+            date: String(e.date)
+          }))
       : defaults.exams;
 
     const profile = {
@@ -1009,6 +1439,9 @@
     profile.dailyGoalMinutes = clampInt(profile.dailyGoalMinutes, 5, 180, 20);
     profile.name = String(profile.name || 'Lernender').trim().slice(0, 40) || 'Lernender';
     if (!['light', 'dark', 'system'].includes(profile.theme)) profile.theme = 'light';
+    const AVATAR_TONES = ['peach', 'mint', 'lilac', 'sky', 'rose', 'amber', 'teal', 'slate'];
+    if (!AVATAR_TONES.includes(profile.avatarColor)) profile.avatarColor = 'peach';
+    profile.weeklyGoalMinutes = clampInt(profile.weeklyGoalMinutes, 0, 1260, 0);
 
     return {
       version: STORE_VERSION,
@@ -1025,7 +1458,9 @@
         cards: Math.max(0, Number(raw.totals?.cards ?? raw.cardsReviewed) || 0),
         correct: Math.max(0, Number(raw.totals?.correct) || 0)
       },
-      dismissedAlerts: Array.isArray(raw.dismissedAlerts) ? raw.dismissedAlerts : [],
+      dismissedAlerts: Array.isArray(raw.dismissedAlerts)
+        ? raw.dismissedAlerts.filter((id) => typeof id === 'string').slice(-120)
+        : [],
       quoteIndex: clampInt(raw.quoteIndex, 0, 50, 0),
       viewMode: raw.viewMode === 'list' ? 'list' : 'grid'
     };
@@ -1059,8 +1494,23 @@
     analyzeMaterial,
     parseDelimitedCards,
     formatSetAsCSV,
+    formatSetAsTSV,
     formatSetAsMarkdown,
-    migrateState
+    migrateState,
+    clamp,
+    sanitizeString,
+    buildStudyQueue,
+    normalizeForSearch,
+    matchesSearch,
+    setHaystack,
+    sortSets,
+    summarizeStudySession,
+    buildLearningPlan,
+    summarizeActivity,
+    parseBackupPayload,
+    lastNDays,
+    formatMinutes,
+    safeStorage
   };
 
   OpenStudy.engine = exported;
