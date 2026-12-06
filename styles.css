@@ -26,8 +26,8 @@
   /* Ink & Hierarchy */
   --ink: #181816;
   --ink-soft: #3b3a36;
-  --muted: #68645b;
-  --muted-light: #878278;
+  --muted: #5f5b52;
+  --muted-light: #7d786e;
 
   /* Primary Botanical Pine Accent */
   --accent: #1e4d3b;
@@ -40,7 +40,7 @@
   --srs-mid: #5b947c;
 
   /* Semantic Tones */
-  --due: #b35224;
+  --due: #a8481c;
   --due-soft: #f8eae2;
   --due-border: #e7c2ae;
 
@@ -99,8 +99,8 @@
 
   --ink: #eceae3;
   --ink-soft: #bfbcb3;
-  --muted: #8d8980;
-  --muted-light: #6d6a62;
+  --muted: #9a968d;
+  --muted-light: #6f6c64;
 
   --accent: #33795d;
   --accent-hover: #3d8d6c;
@@ -717,7 +717,8 @@ h1, h2, h3, h4, p {
 }
 
 .crumb-slash {
-  color: var(--line-strong);
+  color: var(--muted);
+  opacity: 0.75;
 }
 
 .top-actions {
@@ -1338,7 +1339,7 @@ h1, h2, h3, h4, p {
   margin-bottom: 10px;
 }
 
-.desk-stages-head span {
+.desk-stages-head > span {
   font-size: 12px;
   font-weight: 600;
   color: var(--ink-soft);
@@ -1901,10 +1902,10 @@ h1, h2, h3, h4, p {
 
 .habit-head {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 9px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  margin-bottom: 10px;
 }
 
 .habit-streak-title {
@@ -1919,8 +1920,13 @@ h1, h2, h3, h4, p {
   display: inline-flex;
 }
 
+.habit-streak-title b {
+  white-space: nowrap;
+}
+
 .habit-head small {
   font-size: 11px;
+  line-height: 1.45;
   color: var(--muted);
 }
 
@@ -3422,7 +3428,12 @@ button.keyword-pill:hover {
 }
 
 .donut-center small {
-  font-size: 11px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  line-height: 1.2;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-align: center;
   color: var(--muted);
 }
 
@@ -4854,6 +4865,29 @@ button.keyword-pill:hover {
   animation: fade-slide 120ms ease-out;
 }
 
+#palette {
+  /* Höhe an den Inhalt koppeln, damit die Ergebnisliste nicht unter dem
+     schwebenden Footer verschwindet (auch bei fünf Treffern). */
+  max-height: calc(100vh - 2 * min(13vh, 100px) - 24px);
+  display: flex;
+  flex-direction: column;
+}
+
+#palette .palette-input-row {
+  flex: 0 0 auto;
+}
+
+#palette .palette-results {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+}
+
+#palette .palette-footer {
+  flex: 0 0 auto;
+}
+
 .palette-input-row {
   display: flex;
   align-items: center;
@@ -5130,6 +5164,30 @@ button.keyword-pill:hover {
 
   .page { padding: 18px 14px 86px; }
   .page-header { flex-wrap: wrap; align-items: flex-start; gap: 12px; padding-bottom: 16px; margin-bottom: 18px; }
+  .editorial-title { font-size: clamp(26px, 8vw, 34px); }
+  .header-cta-group { width: 100%; }
+  .header-cta-group .button { flex: 1; justify-content: center; }
+
+  /* Arbeitsflächen auf schmalen Geräten entzerren */
+  .desk-top { padding: 16px 16px 14px; gap: 12px; }
+  .desk-top .button { white-space: nowrap; }
+  .desk-metrics { grid-template-columns: repeat(2, 1fr); }
+  .desk-exam-bar { flex-wrap: wrap; gap: 6px; padding: 10px 16px; }
+  .desk-exam-bar-left { flex-wrap: wrap; row-gap: 3px; }
+  .desk-stages { padding: 14px 16px 16px; }
+  .desk-stages-head { flex-wrap: wrap; gap: 8px; }
+  .desk-stages-head .button { width: 100%; justify-content: center; }
+  .stage-row { flex-wrap: wrap; row-gap: 8px; padding: 11px 12px; }
+  .stage-copy { flex: 1 1 100%; }
+  .stage-num { width: auto; }
+  .stage-meta-pill { margin-left: auto; }
+  .profile-row { width: 100%; padding: 8px 10px; justify-content: flex-start; }
+  .quick-task-form { flex-wrap: wrap; row-gap: 7px; }
+  .quick-task-form input { flex: 1 1 100%; }
+  .quick-task-form .button { width: 100%; justify-content: center; }
+  .task-item { flex-wrap: wrap; row-gap: 7px; }
+  .task-actions { width: 100%; justify-content: flex-end; }
+  .goal-copy { min-width: 0; }
   .desk-metrics { grid-template-columns: repeat(2, 1fr); }
   .desk-metric-cell:nth-child(2) { border-right: 0; }
   .desk-metric-cell:nth-child(1),
@@ -5879,4 +5937,23 @@ button.keyword-pill:hover {
 
 .detail-hero .srs-bar > span:last-child {
   border-radius: 0 4px 4px 0;
+}
+
+/* Etappentitel ist eine Textfläche mit Zeiger-Semantik, kein Link */
+.stage-copy {
+  display: block;
+  cursor: pointer;
+}
+
+.stage-copy:hover b {
+  color: var(--accent-ink);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+.stage-copy:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 3px;
 }

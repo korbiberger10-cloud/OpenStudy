@@ -809,10 +809,10 @@
              ${plan.blocks.map((b, idx) => `
                <li class="stage-row">
                  <span class="stage-num">${String(idx + 1).padStart(2, '0')}</span>
-                 <a class="stage-copy" href="#detail" data-open-set="${esc(b.setId)}">
+                 <span class="stage-copy" data-open-set="${esc(b.setId)}" title="Lernset öffnen">
                    <b>${esc(b.title)}</b>
                    <small>${esc(b.subject)} · ${esc(MODE_LABELS[b.mode] || 'Karteikarten')} · ca. ${b.cards} Karten</small>
-                 </a>
+                 </span>
                  <span class="stage-meta-pill">${b.minutes} min</span>
                  <button type="button" class="set-action" data-study="${esc(b.setId)}" data-study-mode="${esc(b.mode)}" data-study-scope="due">Starten</button>
                </li>
@@ -923,7 +923,7 @@
       const d = engine.parseDateKey(key);
       const label = `${weekdayShort(d)} ${dayMonthShort(d)}`;
       return `<span class="day-pill ${done ? 'done' : ''} ${i === 6 ? 'today-dot' : ''}" title="${esc(label)}: ${entry.minutes || 0} min, ${entry.cards || 0} Karten">
-        <span>${esc(weekdayShort(d).slice(0, 2))}</span><i></i>
+        <span>${esc(weekdayShort(d).charAt(0))}</span><i></i>
       </span>`;
     }).join('');
   }
@@ -1759,7 +1759,7 @@
         </svg>
         <div class="donut-center">
           <b>${tiers.masteredPct}%</b>
-          <small>im Langzeitgedächtnis</small>
+          <small>gefestigt</small>
         </div>
       </div>
       <div class="mastery-legend">
