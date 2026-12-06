@@ -112,6 +112,7 @@ Alle Inhalte und Lernstände liegen ausschließlich im `localStorage` des Browse
 - `src/engine.js` – reine, testbare Logik (SM-2, Quiz-Builder, Fuzzy-Bewertung, Textparser, Such-/Sortier-/Plan-Helfer, Cloze- und Markdown-Formatierung, Backup-Validierung, Exporte, v1→v2-Migration)
 - `src/starter-data.js` – Beispiel-Lernsets, Lernimpulse und Beispielmaterial
 - `serve.js` – optionaler, abhängigkeitsfreier lokaler Webserver
+- `standalone.html` – Hilfsseite, die die App zu **einer** HTML-Datei bündelt (praktisch für Handy/Offline: Datei speichern, antippen, fertig)
 - `tests/` – Unit-Tests (`node:test`, ohne externe Abhängigkeiten) inklusive optionalem DOM-Integrationstest
 - `screenshots/` – zwölf echte Browseraufnahmen (1440 × 940, dunkles Design und 414 px Mobilansicht), erzeugt mit einem lokalen Chromium; `screenshots/index.json` listet Dateien und Größen
 
@@ -133,6 +134,14 @@ Alle Inhalte und Lernstände liegen ausschließlich im `localStorage` des Browse
 | Mobil – Bibliothek | `screenshots/12-mobil-bibliothek.png` |
 
 Die Aufnahmen entstehen aus dem echten Zustand der App (Beispieldaten, keine Mockups); lokal genügt `node serve.js` und ein Aufruf der Seite im Browser.
+
+## Auf dem Handy ausprobieren
+
+Drei Wege, je nachdem wie dauerhaft es sein soll:
+
+1. **Gleiches WLAN:** `node serve.js`, dann am Handy `http://<IP-des-Rechners>:8000` öffnen.
+2. **Eine Datei fürs Handy:** `standalone.html` im Browser öffnen, auf „Als HTML-Datei speichern“ tippen und die Datei auf dem Handy öffnen. Darin stecken HTML, CSS und JavaScript; sie läuft ohne Server und ohne Netz und speichert im Browser des Geräts.
+3. **GitHub Pages:** Im Repository unter *Settings → Pages* als Quelle den Branch `main` und den Ordner `/ (root)` wählen. Danach ist die App unter `https://<benutzer>.github.io/OpenStudy/` erreichbar – alle Pfade sind relativ.
 
 ## Tests ausführen
 
